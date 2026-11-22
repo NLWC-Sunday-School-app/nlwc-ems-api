@@ -34,6 +34,14 @@ public class RegistrationRulesTests
     public void An_edition_age_limit_applies_to_everyone_and_null_means_no_limit(int age, int? max, bool allowed)
         => RegistrationRules.WithinEditionAge(age, max).Should().Be(allowed);
 
+    [Theory]
+    [InlineData(2, null, false)]
+    [InlineData(2, 0, false)]
+    [InlineData(3, null, true)]
+    [InlineData(3, 5, false)]
+    public void Nobody_under_three_can_be_registered_for_any_event(int age, int? editionMin, bool allowed)
+        => RegistrationRules.WithinEditionAge(age, null, editionMin).Should().Be(allowed);
+
     [Fact]
     public void A_child_needs_three_consents_and_an_adult_only_the_terms()
     {

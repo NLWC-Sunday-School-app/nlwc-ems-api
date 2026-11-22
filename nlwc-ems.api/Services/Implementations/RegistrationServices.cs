@@ -42,8 +42,8 @@ public class RegistrationService(IRegistrationDao registrationDao, IConsentRecor
             throw new ValidationException(["This person is 18 or over at this event and must register themself."], "adult_registers_themself");
 
         if (!RegistrationRules.WithinEditionAge(age, edition.MaxAge, edition.MinAge))
-            throw new ValidationException([edition.MinAge is not null && age < edition.MinAge
-                ? $"This event is for people aged {edition.MinAge} and over."
+            throw new ValidationException([age < Math.Max(edition.MinAge ?? 0, RegistrationRules.MinRegistrationAge)
+                ? $"This event is for people aged {Math.Max(edition.MinAge ?? 0, RegistrationRules.MinRegistrationAge)} and over."
                 : $"This event is for people up to {edition.MaxAge} years old."], "age_ineligible");
 
         var mode = request.ParticipationMode!.Value;

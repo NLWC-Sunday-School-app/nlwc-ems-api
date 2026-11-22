@@ -5,13 +5,16 @@ public static class RegistrationRules
 {
     public const int AdultAge = 18;
 
+    /// <summary>Children younger than this can't be registered for any event, whatever the edition's own limits say.</summary>
+    public const int MinRegistrationAge = 3;
+
     /// <summary>The age bands used for media wording and reports. 3–9 matches the legacy media release, 10–16 the camp range.</summary>
     public static string AgeBand(int age) => age switch { < 3 => "under-3", <= 9 => "3-9", <= 16 => "10-16", _ => "17+" };
 
     public static bool IsMinor(int age) => age < AdultAge;
 
     /// <summary>An edition's own age limit applies to every mode. Null means no limit.</summary>
-    public static bool WithinEditionAge(int age, int? maxAge, int? minAge = null) => (maxAge is null || age <= maxAge) && (minAge is null || age >= minAge);
+    public static bool WithinEditionAge(int age, int? maxAge, int? minAge = null) => age >= MinRegistrationAge && (maxAge is null || age <= maxAge) && (minAge is null || age >= minAge);
 
     /// <summary>A null bound means unbounded. Only camp has an age range; day and online attendance are not age-gated.</summary>
     public static bool CampAgeAllowed(int age, int? min, int? max) => (min is null || age >= min) && (max is null || age <= max);

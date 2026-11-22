@@ -13,11 +13,12 @@ public class AccountServiceTests
     private readonly Mock<IPasswordHasher> _hasher = new();
     private readonly Mock<ITokenGenerator> _tokens = new();
     private readonly Mock<IMailer> _mailer = new();
+    private readonly Mock<IWelcomeGuideService> _welcome = new();
     private readonly AccountService _sut;
 
     public AccountServiceTests()
     {
-        _sut = new AccountService(_accounts.Object, _verifications.Object, _sessions.Object, _hasher.Object, _tokens.Object, _mailer.Object);
+        _sut = new AccountService(_accounts.Object, _verifications.Object, _sessions.Object, _hasher.Object, _tokens.Object, _mailer.Object, _welcome.Object);
         _hasher.Setup(h => h.DummyHash).Returns("dummy");
         _hasher.Setup(h => h.Hash(It.IsAny<string>())).Returns("hashed");
         _tokens.Setup(t => t.NewToken()).Returns("tok");
@@ -42,6 +43,21 @@ public class AccountServiceTests
         _accounts.Verify(d => d.InsertWithPersonAsync(It.IsAny<Person>(), It.Is<Account>(a => a.Email == "ada@example.com" && a.PasswordHash == "hashed"),
             It.Is<VerifiedContact>(c => c.Kind == ContactKind.Email && c.VerifiedAt == null), It.Is<EmailVerification>(v => v.TokenHash == "h:tok")), Times.Once);
         _mailer.Verify(m => m.SendAsync("ada@example.com", "verify_email", It.Is<IReadOnlyDictionary<string, string>>(d => d["token"] == "tok")), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_new_account_is_sent_the_welcome_guide_straight_away()
+    {
+        await _sut.SignUpAsync(SignUp());
+        _welcome.Verify(w => w.SendAsync("ada@example.com", "Ada"), Times.Once);
+    }
+
+    [Fact]
+    public async Task An_existing_email_is_not_sent_a_welcome_guide()
+    {
+        _accounts.Setup(d => d.EmailExistsAsync("ada@example.com")).ReturnsAsync(true);
+        await _sut.SignUpAsync(SignUp());
+        _welcome.Verify(w => w.SendAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]

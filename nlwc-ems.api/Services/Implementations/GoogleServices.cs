@@ -80,7 +80,7 @@ public class GoogleOidcClient(IHttpClientFactory httpClients, IOptions<GoogleOpt
     }
 }
 
-public class GoogleSignInService(IAccountDao accountDao, ISessionService sessionService) : IGoogleSignInService
+public class GoogleSignInService(IAccountDao accountDao, ISessionService sessionService, IWelcomeGuideService welcome) : IGoogleSignInService
 {
     public async Task<(string Token, SessionPrincipal Principal)> SignInAsync(GoogleIdentity identity)
     {
@@ -118,6 +118,7 @@ public class GoogleSignInService(IAccountDao accountDao, ISessionService session
         // Google has confirmed the address, so there is no verification email to send.
         var contact = new VerifiedContact { Id = Guid.NewGuid(), PersonId = person.Id, Kind = ContactKind.Email, Value = identity.Email, VerifiedAt = DateTime.UtcNow };
         await accountDao.InsertGoogleAccountAsync(person, account, contact);
+        await welcome.SendAsync(identity.Email, identity.GivenName);
         return account;
     }
 }

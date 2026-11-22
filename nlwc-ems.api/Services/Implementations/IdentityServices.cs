@@ -9,7 +9,7 @@ using nlwc.ems.Services.Options;
 namespace nlwc.ems.Services.Implementations;
 
 public class AccountService(IAccountDao accountDao, IEmailVerificationDao verificationDao, ISessionService sessionService,
-    IPasswordHasher hasher, ITokenGenerator tokens, IMailer mailer)
+    IPasswordHasher hasher, ITokenGenerator tokens, IMailer mailer, IWelcomeGuideService welcome)
     : BaseService<Account>(accountDao), IAccountService
 {
     private const int MaxFailedLogins = 5;
@@ -46,6 +46,9 @@ public class AccountService(IAccountDao accountDao, IEmailVerificationDao verifi
 
         await mailer.SendAsync(email, created ? "verify_email" : "account_exists",
             created ? new Dictionary<string, string> { ["token"] = token } : new Dictionary<string, string>());
+
+        // A new parent or guardian is told straight away how to register their children for the event that is open.
+        if (created) await welcome.SendAsync(email, request.GivenName.Trim());
     }
 
     public async Task VerifyEmailAsync(string token)

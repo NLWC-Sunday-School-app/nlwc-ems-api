@@ -9,12 +9,13 @@ public class GoogleSignInServiceTests
 {
     private readonly Mock<IAccountDao> _accounts = new();
     private readonly Mock<ISessionService> _sessions = new();
+    private readonly Mock<IWelcomeGuideService> _welcome = new();
     private readonly GoogleSignInService _sut;
     private static readonly GoogleIdentity Ada = new("sub-1", "ada@example.com", true, "Ada", "Obi");
 
     public GoogleSignInServiceTests()
     {
-        _sut = new GoogleSignInService(_accounts.Object, _sessions.Object);
+        _sut = new GoogleSignInService(_accounts.Object, _sessions.Object, _welcome.Object);
         _sessions.Setup(s => s.CreateAsync(It.IsAny<Guid>(), Surface.Web)).ReturnsAsync(("tok", null!));
     }
 
@@ -45,6 +46,18 @@ public class GoogleSignInServiceTests
         _accounts.Verify(d => d.InsertGoogleAccountAsync(It.Is<Person>(p => p.GivenName == "Ada"),
             It.Is<Account>(a => a.PasswordHash == null && a.GoogleSub == "sub-1" && a.Email == "ada@example.com"),
             It.Is<VerifiedContact>(c => c.VerifiedAt != null && c.Value == "ada@example.com")), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_new_google_account_is_sent_the_welcome_guide_but_a_returning_one_is_not()
+    {
+        await _sut.SignInAsync(Ada);
+        _welcome.Verify(w => w.SendAsync("ada@example.com", "Ada"), Times.Once);
+
+        _welcome.Invocations.Clear();
+        _accounts.Setup(d => d.RetrieveByGoogleSubAsync("sub-1")).ReturnsAsync(Acct("sub-1"));
+        await _sut.SignInAsync(Ada);
+        _welcome.Verify(w => w.SendAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]

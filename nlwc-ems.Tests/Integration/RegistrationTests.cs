@@ -92,14 +92,13 @@ public sealed class RegistrationTests(TestApp app)
     }
 
     [Fact]
-    public async Task A_person_under_18_cannot_register_themself()
+    public async Task A_teenager_within_the_event_ages_can_register_themself()
     {
         var (edition, _) = await NewEdition();
         var u = await h.NewUser();
         (await h.Send(HttpMethod.Put, "/api/v1/profile", u.Headers, new { givenName = "Teen", familyName = "Obi", dateOfBirth = "2011-01-01" })).StatusCode.Should().Be(HttpStatusCode.OK);
         var response = await Register(u, edition, null);
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await Harness.Code(response)).Should().Be("guardian_required");
+        response.IsSuccessStatusCode.Should().BeTrue();
     }
 
     [Fact]

@@ -22,9 +22,9 @@ public static class RegistrationRules
     /// <summary>Day and camp attendance are physical, so they need an emergency contact and health answers.</summary>
     public static bool IsPhysical(ParticipationMode mode) => mode is ParticipationMode.Day or ParticipationMode.Camp;
 
-    /// <summary>The consents a registration must have accepted before it can be submitted. Media is never required.</summary>
-    public static IReadOnlyList<ConsentKind> RequiredConsents(int age) =>
-        IsMinor(age) ? [ConsentKind.Terms, ConsentKind.GuardianAuthorization, ConsentKind.MedicalEmergency] : [ConsentKind.Terms];
+    /// <summary>The consents a registration must have accepted before it can be submitted. Media is never required. A child registered by a guardian needs the guardian's consents; someone registering themself, of any age, only the terms.</summary>
+    public static IReadOnlyList<ConsentKind> RequiredConsents(int age, bool forSelf = false) =>
+        IsMinor(age) && !forSelf ? [ConsentKind.Terms, ConsentKind.GuardianAuthorization, ConsentKind.MedicalEmergency] : [ConsentKind.Terms];
 
     public static bool Editable(RegistrationState state) => state is RegistrationState.Draft or RegistrationState.NeedsAction;
 

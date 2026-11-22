@@ -32,11 +32,8 @@ public class RegistrationService(IRegistrationDao registrationDao, IConsentRecor
         var age = PersonRules.AgeOn(dob, edition.AgeReferenceDate);
         if (age < 0) throw new ValidationException(["The date of birth is after the event's age reference date."], "invalid_date_of_birth");
 
-        // A person under 18 registers through a guardian, who gives the consents. A teen with their own login is not built yet,
-        // so a self-registration under 18 is refused rather than left without a guardian's consent.
-        if (RegistrationRules.IsMinor(age) && subjectId == callerPersonId)
-            throw new ValidationException(["A guardian must register a child under 18."], "guardian_required");
-
+        // Anyone whose age fits the event can register themself, teen or adult. A guardian registering a child gives the consents for them;
+        // someone registering themself gives only the terms.
         // Someone who is 18 on the reference date is an adult for this event: a guardian cannot answer consents for them.
         if (!RegistrationRules.IsMinor(age) && subjectId != callerPersonId)
             throw new ValidationException(["This person is 18 or over at this event and must register themself."], "adult_registers_themself");
@@ -162,11 +159,12 @@ public class RegistrationService(IRegistrationDao registrationDao, IConsentRecor
         }
 
         var answers = (await consentDao.RetrieveCurrentAsync(registration.Id)).ToDictionary(c => c.Kind);
-        foreach (var kind in RegistrationRules.RequiredConsents(age))
+        var forSelf = registration.PersonId == callerPersonId;
+        foreach (var kind in RegistrationRules.RequiredConsents(age, forSelf))
             if (!answers.TryGetValue(kind, out var a) || !a.Accepted) tasks.Add(new() { Code = ConsentTask(kind), Blocking = true });
 
         // Media permission only applies to children, and a No is a complete answer. Only "unanswered" is open (Q20).
-        var holdsPass = RegistrationRules.IsMinor(age) && !answers.ContainsKey(ConsentKind.Media);
+        var holdsPass = RegistrationRules.IsMinor(age) && !forSelf && !answers.ContainsKey(ConsentKind.Media);
         if (holdsPass) tasks.Add(new() { Code = ConsentTask(ConsentKind.Media), Blocking = false });
 
         return new ReviewDto
@@ -221,8 +219,8 @@ public class ConsentService(IConsentRecordDao consentDao, IRegistrationDao regis
             throw new AppException("This registration can no longer be edited.", isConflict: true, code: "registration_locked");
 
         var age = registration.AgeOnReferenceDate ?? 0;
-        // Guardian and medical-emergency consent are a parent's to give for a child; an adult has nothing to authorise for themself.
-        if (kind is ConsentKind.GuardianAuthorization or ConsentKind.MedicalEmergency or ConsentKind.Media && !RegistrationRules.IsMinor(age))
+        // Guardian and medical-emergency consent are a parent's to give for a child; someone registering themself has nothing to authorise.
+        if (kind is ConsentKind.GuardianAuthorization or ConsentKind.MedicalEmergency or ConsentKind.Media && (!RegistrationRules.IsMinor(age) || registration.PersonId == callerPersonId))
             throw new ValidationException(["This permission only applies to a child."], "consent_not_applicable");
 
         var edition = await editionDao.RetrieveByIdAsync(registration.EditionId) ?? throw new NotFoundException("Not found.");

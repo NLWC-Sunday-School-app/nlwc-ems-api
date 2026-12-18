@@ -77,4 +77,7 @@ public class CreatedDto
 public class ProvidersDto
 {
     public bool Google { get; set; }
+
+    /// <summary>Google sign-in on the admin console (needs its own redirect URI configured).</summary>
+    public bool GoogleAdmin { get; set; }
 }

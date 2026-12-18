@@ -18,9 +18,12 @@ public sealed class GoogleSignInTests(TestApp app)
     }
 
     /// <summary>Starts a sign-in and returns the state cookie plus the state Google would echo back.</summary>
-    private async Task<(string Cookie, string State, string Location)> Start(string? next = null)
+    private async Task<(string Cookie, string State, string Location)> Start(string? next = null, bool admin = false)
     {
-        var response = await Get("/api/v1/auth/google/start" + (next is null ? "" : "?next=" + Uri.EscapeDataString(next)));
+        var query = new List<string>();
+        if (next is not null) query.Add("next=" + Uri.EscapeDataString(next));
+        if (admin) query.Add("surface=admin");
+        var response = await Get("/api/v1/auth/google/start" + (query.Count == 0 ? "" : "?" + string.Join("&", query)));
         response.StatusCode.Should().Be(HttpStatusCode.Redirect);
         var location = response.Headers.Location!.ToString();
         var state = System.Web.HttpUtility.ParseQueryString(new Uri(location).Query)["state"]!;
@@ -175,5 +178,40 @@ public sealed class GoogleSignInTests(TestApp app)
         var first = await Get($"/api/v1/auth/google/callback?code=good&state={state}", cookie);
         SessionFrom(first).Should().NotBeNull();
         first.Headers.GetValues("Set-Cookie").Should().Contain(c => c.StartsWith("nlwc_google_state=") && c.Contains("expires=", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // ---- admin console ----
+    [Fact]
+    public async Task Admin_sign_in_returns_to_the_console_with_an_admin_session_that_still_needs_mfa()
+    {
+        var user = await h.NewUser(tag: "gadmin");
+        await using (var c = await app.Db.OpenConnectionAsync())
+            await c.ExecuteAsync("UPDATE verified_contacts SET verified_at = UTC_TIMESTAMP(6) WHERE value = @e", new { e = user.Email });
+        var (cookie, state, _) = await Start("/users", admin: true);
+        app.Google.Identity = new GoogleIdentity("sub-" + Guid.NewGuid(), user.Email, true, "Ada", "Obi");
+
+        var callback = await Get($"/api/v1/auth/google/callback?code=good&state={state}", cookie);
+
+        callback.Headers.Location!.ToString().Should().Be("http://localhost:3001/users");
+        app.Google.LastRedirectUri.Should().Be("http://localhost:3001/api/v1/auth/google/callback");
+        var session = SessionFrom(callback)!;
+        var me = await Harness.Data(await Get("/api/v1/auth/me", session));
+        me.GetProperty("surface").GetString().Should().BeEquivalentTo("admin");
+        me.GetProperty("mfaVerified").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Admin_sign_in_never_creates_an_account()
+    {
+        var email = Email("gnew");
+        var (cookie, state, _) = await Start(admin: true);
+        app.Google.Identity = new GoogleIdentity("sub-" + Guid.NewGuid(), email, true, "Ada", "Obi");
+
+        var callback = await Get($"/api/v1/auth/google/callback?code=good&state={state}", cookie);
+
+        callback.Headers.Location!.ToString().Should().Be("http://localhost:3001/?error=google_no_account");
+        SessionFrom(callback).Should().BeNull();
+        await using var c = await app.Db.OpenConnectionAsync();
+        (await c.ExecuteScalarAsync<int>("SELECT count(*) FROM accounts WHERE email = @email", new { email })).Should().Be(0);
     }
 }

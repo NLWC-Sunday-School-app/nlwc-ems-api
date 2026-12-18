@@ -18,6 +18,10 @@ public class SecurityOptions
     /// Off by default: a small team may draft and approve its own prices. Every approval is still audited with who did it.</summary>
     public bool RequireSeparationOfDuties { get; set; } = false;
 
+    /// <summary>The role key granted, church-wide, to an account the first time it signs in to the admin console if it has never held
+    /// any role. A revoked role is not given back. Empty turns this off. It still only takes effect once the person has set up MFA.</summary>
+    public string DefaultAdminRole { get; set; } = "registration_officer";
+
     public static bool IsValidMasterKey(string? key)
         => key is { Length: 64 } && key.All(Uri.IsHexDigit);
 

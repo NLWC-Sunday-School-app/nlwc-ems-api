@@ -1,6 +1,7 @@
 using nlwc.ems.Services.Messaging;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MySqlConnector;
@@ -40,14 +41,17 @@ public sealed class FakeGoogle : IGoogleOidcClient
 {
     public GoogleIdentity? Identity { get; set; }
 
-    public GoogleAuthorization Begin()
+    /// <summary>The redirect URI the last <see cref="CompleteAsync"/> was given.</summary>
+    public string? LastRedirectUri { get; private set; }
+
+    public GoogleAuthorization Begin(string redirectUri)
     {
         var state = Guid.NewGuid().ToString("N");
         return new GoogleAuthorization($"https://accounts.google.com/o/oauth2/v2/auth?state={state}&code_challenge=abc", state, "nonce", "verifier");
     }
 
-    public Task<GoogleIdentity> CompleteAsync(string code, string codeVerifier, string nonce)
-        => code == "good" && codeVerifier == "verifier" && nonce == "nonce" && Identity is not null
+    public Task<GoogleIdentity> CompleteAsync(string code, string codeVerifier, string nonce, string redirectUri)
+        => (LastRedirectUri = redirectUri) is not null && code == "good" && codeVerifier == "verifier" && nonce == "nonce" && Identity is not null
             ? Task.FromResult(Identity)
             : throw new UnauthorizedException("no", "google_failed");
 }
@@ -77,6 +81,8 @@ public sealed class TestApp : IAsyncLifetime
         Environment.SetEnvironmentVariable("ConnectionStrings__EmsDatabase", _pg.GetConnectionString());
         Environment.SetEnvironmentVariable("Security__MasterKey", new string('a', 64));
         Environment.SetEnvironmentVariable("Security__CookieSecure", "false");
+        Environment.SetEnvironmentVariable("Security__RequireMfa", "true");   // pinned so a local appsettings.json cannot switch MFA off under the tests
+        Environment.SetEnvironmentVariable("Security__DefaultAdminRole", "");   // off, so each test's staff hold exactly the roles it grants; see WithSettings
         Environment.SetEnvironmentVariable("Security__RequireSeparationOfDuties", "true");   // off by default; the rule itself is tested
         // Never send real email from tests, whatever the appsettings carry.
         Environment.SetEnvironmentVariable("Mailgun__Domain", "");
@@ -86,6 +92,8 @@ public sealed class TestApp : IAsyncLifetime
         Environment.SetEnvironmentVariable("Google__ClientSecret", "test-secret");
         Environment.SetEnvironmentVariable("Google__RedirectUri", "http://localhost:3000/api/v1/auth/google/callback");
         Environment.SetEnvironmentVariable("Google__WebBaseUrl", "http://localhost:3000");
+        Environment.SetEnvironmentVariable("Google__AdminRedirectUri", "http://localhost:3001/api/v1/auth/google/callback");
+        Environment.SetEnvironmentVariable("Google__AdminBaseUrl", "http://localhost:3001");
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
             b.ConfigureTestServices(s =>
             {
@@ -96,6 +104,13 @@ public sealed class TestApp : IAsyncLifetime
         NoRedirectClient = _factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false, AllowAutoRedirect = false });
         Client = _factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
         Db = new MySqlDataSource(_pg.GetConnectionString());
+    }
+
+    /// <summary>A client on the same database and fakes with some settings changed. Dispose the factory when done.</summary>
+    public (WebApplicationFactory<Program> Factory, HttpClient Client) WithSettings(Dictionary<string, string?> settings)
+    {
+        var factory = _factory.WithWebHostBuilder(b => b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(settings)));
+        return (factory, factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false }));
     }
 
     public async Task DisposeAsync()

@@ -96,6 +96,11 @@ public class StaffAccountController(IStaffAccountService accountService) : Contr
     public async Task<ActionResult<ApiResponse<PagerEntity<StaffAccountDto>>>> Search(
         [FromQuery] string? q, [FromQuery] bool staffOnly = false, [FromQuery] int page = 0, [FromQuery] int max = 25)
         => Ok(ApiResponse<PagerEntity<StaffAccountDto>>.Ok(await accountService.SearchAsync(q, staffOnly, Math.Max(page, 0), Math.Clamp(max, 1, MaxPageSize))));
+
+    [HttpGet("{id:guid}")]
+    [RequirePermission(EmsPermissions.Staff.View)]
+    public async Task<ActionResult<ApiResponse<StaffAccountDetailDto>>> Detail(Guid id)
+        => Ok(ApiResponse<StaffAccountDetailDto>.Ok(await accountService.GetDetailAsync(id)));
 }
 
 [ApiController]

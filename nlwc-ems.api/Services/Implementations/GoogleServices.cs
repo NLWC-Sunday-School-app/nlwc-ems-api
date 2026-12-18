@@ -18,26 +18,26 @@ public class GoogleOidcClient(IHttpClientFactory httpClients, IOptions<GoogleOpt
     private static string Random() => Base64Url(RandomNumberGenerator.GetBytes(32));
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    public GoogleAuthorization Begin()
+    public GoogleAuthorization Begin(string redirectUri)
     {
         var o = options.Value;
         string state = Random(), nonce = Random(), verifier = Random();
         var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         var query = new Dictionary<string, string>
         {
-            ["client_id"] = o.ClientId, ["redirect_uri"] = o.RedirectUri, ["response_type"] = "code", ["scope"] = "openid email profile",
+            ["client_id"] = o.ClientId, ["redirect_uri"] = redirectUri, ["response_type"] = "code", ["scope"] = "openid email profile",
             ["state"] = state, ["nonce"] = nonce, ["code_challenge"] = challenge, ["code_challenge_method"] = "S256", ["prompt"] = "select_account"
         };
         var url = AuthorizeEndpoint + "?" + string.Join("&", query.Select(kv => $"{kv.Key}={Uri.EscapeDataString(kv.Value)}"));
         return new GoogleAuthorization(url, state, nonce, verifier);
     }
 
-    public async Task<GoogleIdentity> CompleteAsync(string code, string codeVerifier, string nonce)
+    public async Task<GoogleIdentity> CompleteAsync(string code, string codeVerifier, string nonce, string redirectUri)
     {
         var o = options.Value;
         using var response = await httpClients.CreateClient().PostAsync(TokenEndpoint, new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["code"] = code, ["client_id"] = o.ClientId, ["client_secret"] = o.ClientSecret, ["redirect_uri"] = o.RedirectUri,
+            ["code"] = code, ["client_id"] = o.ClientId, ["client_secret"] = o.ClientSecret, ["redirect_uri"] = redirectUri,
             ["grant_type"] = "authorization_code", ["code_verifier"] = codeVerifier
         }));
         if (!response.IsSuccessStatusCode) throw Failed();
@@ -82,7 +82,7 @@ public class GoogleOidcClient(IHttpClientFactory httpClients, IOptions<GoogleOpt
 
 public class GoogleSignInService(IAccountDao accountDao, ISessionService sessionService, IWelcomeGuideService welcome) : IGoogleSignInService
 {
-    public async Task<(string Token, SessionPrincipal Principal)> SignInAsync(GoogleIdentity identity)
+    public async Task<(string Token, SessionPrincipal Principal)> SignInAsync(GoogleIdentity identity, Surface surface = Surface.Web)
     {
         var account = await accountDao.RetrieveByGoogleSubAsync(identity.Sub);
 
@@ -91,6 +91,8 @@ public class GoogleSignInService(IAccountDao accountDao, ISessionService session
             account = await accountDao.RetrieveByEmailAsync(identity.Email);
             if (account is null)
             {
+                // The admin console is for people who already have an account; it never signs anybody up.
+                if (surface != Surface.Web) throw new UnauthorizedException("No account uses this Google address.", "google_no_account");
                 account = await CreateAsync(identity);
             }
             else
@@ -106,7 +108,7 @@ public class GoogleSignInService(IAccountDao accountDao, ISessionService session
         }
 
         if (account.Status != BaseStatus.Active) throw new UnauthorizedException("This account is disabled.", "google_failed");
-        return await sessionService.CreateAsync(account.Id, Surface.Web);
+        return await sessionService.CreateAsync(account.Id, surface);
     }
 
     private async Task<Account> CreateAsync(GoogleIdentity identity)

@@ -73,6 +73,53 @@ public class StaffAccountDto
     public IReadOnlyList<string> Roles { get; set; } = [];
 }
 
+/// <summary>One account in full: the list row plus profile, contacts, every grant and recent sessions. No secrets.</summary>
+public class StaffAccountDetailDto
+{
+    public StaffAccountDto Account { get; set; } = new();
+    public string? MiddleName { get; set; }
+    public DateOnly? DateOfBirth { get; set; }
+    public Gender? Gender { get; set; }
+    public string? MaritalStatus { get; set; }
+    public string? City { get; set; }
+    public string? Country { get; set; }
+    public int FailedLogins { get; set; }
+    public DateTime? MfaConfirmedAt { get; set; }
+    public List<StaffAccountContactDto> Contacts { get; set; } = [];
+
+    /// <summary>Newest first, including revoked and expired grants.</summary>
+    public List<StaffAccountGrantDto> Grants { get; set; } = [];
+
+    /// <summary>The ten most recently used sessions.</summary>
+    public List<StaffAccountSessionDto> Sessions { get; set; } = [];
+}
+
+public class StaffAccountContactDto { public ContactKind Kind { get; set; } public string Value { get; set; } = string.Empty; public DateTime? VerifiedAt { get; set; } }
+
+public class StaffAccountGrantDto
+{
+    public Guid Id { get; set; }
+    public string Role { get; set; } = string.Empty;
+
+    /// <summary>Null for a church-wide grant.</summary>
+    public string? EditionName { get; set; }
+    public string Reason { get; set; } = string.Empty;
+    public string? GrantedByEmail { get; set; }
+    public DateTime GrantedAt { get; set; }
+    public DateTime? ExpiresAt { get; set; }
+    public DateTime? RevokedAt { get; set; }
+}
+
+public class StaffAccountSessionDto
+{
+    public Surface Surface { get; set; }
+    public DateTime StartedAt { get; set; }
+    public DateTime LastSeenAt { get; set; }
+    public DateTime? EndedAt { get; set; }
+    public bool Active { get; set; }
+    public bool MfaVerified { get; set; }
+}
+
 public class EmailTestRequest
 {
     [Required, EmailAddress, MaxLength(254)]

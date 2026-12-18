@@ -23,42 +23,97 @@ public class AccountDao(EmsDbContext dbContext, IHttpContextAccessor httpContext
         return found is null ? null : new AccountWithPerson(found.Account, found.Person);
     }
 
-    public async Task<PagerEntity<StaffAccountRow>> SearchAsync(string? text, bool staffOnly, int page, int max)
+    private IQueryable<RoleGrant> ActiveGrants()
     {
         var now = DateTime.UtcNow;
-        var activeGrants = DbContext.Set<RoleGrant>().AsNoTracking().Where(g => g.RevokedAt == null && (g.ExpiresAt == null || g.ExpiresAt > now));
-        var query = from a in DbContext.Set<Account>().AsNoTracking()
-                    join p in DbContext.Set<Person>().AsNoTracking() on a.PersonId equals p.Id
-                    select new { a, p };
-        if (!string.IsNullOrWhiteSpace(text))
+        return DbContext.Set<RoleGrant>().AsNoTracking().Where(g => g.RevokedAt == null && (g.ExpiresAt == null || g.ExpiresAt > now));
+    }
+
+    /// <summary>Every account as a list row, without its roles (see <see cref="FillRolesAsync"/>).</summary>
+    private IQueryable<StaffAccountRow> Rows() =>
+        from a in DbContext.Set<Account>().AsNoTracking()
+        join p in DbContext.Set<Person>().AsNoTracking() on a.PersonId equals p.Id
+        select new StaffAccountRow
         {
-            var pattern = $"%{text.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
-            query = query.Where(x => EF.Functions.Like(x.p.GivenName + " " + x.p.FamilyName, pattern) || EF.Functions.Like(x.a.Email, pattern));
-        }
-        if (staffOnly) query = query.Where(x => activeGrants.Any(g => g.AccountId == x.a.Id));
+            AccountId = a.Id, PersonId = p.Id, Email = a.Email, GivenName = p.GivenName, FamilyName = p.FamilyName,
+            Status = a.Status, DateCreated = a.DateCreated, HasPassword = a.PasswordHash != null, HasGoogle = a.GoogleSub != null,
+            LockedUntil = a.LockedUntil,
+            EmailVerified = DbContext.Set<VerifiedContact>().Any(c => c.PersonId == a.PersonId && c.Kind == ContactKind.Email && c.Value == a.Email && c.VerifiedAt != null),
+            MfaEnabled = DbContext.Set<MfaFactor>().Any(f => f.AccountId == a.Id && f.ConfirmedAt != null),
+            LastSeenAt = DbContext.Set<AuthSession>().Where(s => s.AccountId == a.Id).Max(s => (DateTime?)s.LastSeenAt)
+        };
 
-        var count = await query.CountAsync();
-        var rows = await query.OrderByDescending(x => x.a.DateCreated).ThenBy(x => x.a.Id).Skip(page * max).Take(max)
-            .Select(x => new StaffAccountRow
-            {
-                AccountId = x.a.Id, PersonId = x.p.Id, Email = x.a.Email, GivenName = x.p.GivenName, FamilyName = x.p.FamilyName,
-                Status = x.a.Status, DateCreated = x.a.DateCreated, HasPassword = x.a.PasswordHash != null, HasGoogle = x.a.GoogleSub != null,
-                LockedUntil = x.a.LockedUntil,
-                EmailVerified = DbContext.Set<VerifiedContact>().Any(c => c.PersonId == x.a.PersonId && c.Kind == ContactKind.Email && c.Value == x.a.Email && c.VerifiedAt != null),
-                MfaEnabled = DbContext.Set<MfaFactor>().Any(f => f.AccountId == x.a.Id && f.ConfirmedAt != null),
-                LastSeenAt = DbContext.Set<AuthSession>().Where(s => s.AccountId == x.a.Id).Max(s => (DateTime?)s.LastSeenAt)
-            }).ToListAsync();
-
-        // Roles in a second query: a collection inside a paged projection is easy for the provider to get wrong.
+    // Roles in a second query: a collection inside a paged projection is easy for the provider to get wrong.
+    private async Task FillRolesAsync(IReadOnlyCollection<StaffAccountRow> rows)
+    {
         var ids = rows.Select(r => r.AccountId).ToList();
-        var held = await (from g in activeGrants
+        var held = await (from g in ActiveGrants()
                           join r in DbContext.Set<Role>().AsNoTracking() on g.RoleId equals r.Id
                           where ids.Contains(g.AccountId)
                           select new { g.AccountId, r.Name }).ToListAsync();
         var byAccount = held.GroupBy(h => h.AccountId).ToDictionary(g => g.Key, g => g.Select(h => h.Name).Distinct().Order().ToList());
         foreach (var row in rows) row.Roles = byAccount.GetValueOrDefault(row.AccountId) ?? [];
+    }
 
+    public async Task<PagerEntity<StaffAccountRow>> SearchAsync(string? text, bool staffOnly, int page, int max)
+    {
+        var query = Rows();
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            var pattern = $"%{text.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
+            query = query.Where(r => EF.Functions.Like(r.GivenName + " " + r.FamilyName, pattern) || EF.Functions.Like(r.Email, pattern));
+        }
+        if (staffOnly)
+        {
+            var grants = ActiveGrants();
+            query = query.Where(r => grants.Any(g => g.AccountId == r.AccountId));
+        }
+
+        var count = await query.CountAsync();
+        var rows = await query.OrderByDescending(r => r.DateCreated).ThenBy(r => r.AccountId).Skip(page * max).Take(max).ToListAsync();
+        await FillRolesAsync(rows);
         return new PagerEntity<StaffAccountRow> { Page = page, Max = max, Count = count, Data = rows };
+    }
+
+    public async Task<StaffAccountDetailRow?> RetrieveStaffDetailAsync(Guid accountId)
+    {
+        var summary = await Rows().FirstOrDefaultAsync(r => r.AccountId == accountId);
+        if (summary is null) return null;
+        await FillRolesAsync([summary]);
+
+        var account = await Query().FirstAsync(a => a.Id == accountId);
+        var person = await DbContext.Set<Person>().AsNoTracking().FirstAsync(p => p.Id == summary.PersonId);
+        var mfaConfirmedAt = await DbContext.Set<MfaFactor>().AsNoTracking()
+            .Where(f => f.AccountId == accountId && f.ConfirmedAt != null).MaxAsync(f => f.ConfirmedAt);
+        var contacts = await DbContext.Set<VerifiedContact>().AsNoTracking().Where(c => c.PersonId == summary.PersonId)
+            .OrderBy(c => c.Kind).ThenBy(c => c.Value)
+            .Select(c => new StaffAccountContactRow { Kind = c.Kind, Value = c.Value, VerifiedAt = c.VerifiedAt }).ToListAsync();
+        var grants = await (from g in DbContext.Set<RoleGrant>().AsNoTracking()
+                            join r in DbContext.Set<Role>().AsNoTracking() on g.RoleId equals r.Id
+                            join e in DbContext.Set<EventEdition>().AsNoTracking() on g.EditionId equals e.Id into editions
+                            from e in editions.DefaultIfEmpty()
+                            join granter in DbContext.Set<Account>().AsNoTracking() on g.GrantedBy equals granter.Id into granters
+                            from granter in granters.DefaultIfEmpty()
+                            where g.AccountId == accountId
+                            orderby g.DateCreated descending
+                            select new StaffAccountGrantRow
+                            {
+                                Id = g.Id, Role = r.Name, EditionName = e == null ? null : e.Name, Reason = g.Reason, GrantedByEmail = granter == null ? null : granter.Email,
+                                GrantedAt = g.DateCreated, ExpiresAt = g.ExpiresAt, RevokedAt = g.RevokedAt
+                            }).ToListAsync();
+        var sessions = await DbContext.Set<AuthSession>().AsNoTracking().Where(s => s.AccountId == accountId)
+            .OrderByDescending(s => s.LastSeenAt).Take(10)
+            .Select(s => new StaffAccountSessionRow
+            {
+                Surface = s.Surface, StartedAt = s.DateCreated, LastSeenAt = s.LastSeenAt, IdleExpiresAt = s.IdleExpiresAt,
+                AbsoluteExpiresAt = s.AbsoluteExpiresAt, RevokedAt = s.RevokedAt, MfaVerified = s.MfaVerifiedAt != null
+            }).ToListAsync();
+
+        return new StaffAccountDetailRow
+        {
+            Summary = summary, Person = person, FailedLogins = account.FailedLogins, MfaConfirmedAt = mfaConfirmedAt,
+            Contacts = contacts, Grants = grants, Sessions = sessions
+        };
     }
 
     public Task<bool> EmailExistsAsync(string email) => DbContext.Set<Account>().AnyAsync(a => a.Email == email);

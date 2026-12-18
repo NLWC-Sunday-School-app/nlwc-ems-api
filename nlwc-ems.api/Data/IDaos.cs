@@ -26,6 +26,42 @@ public class StaffAccountRow
     public List<string> Roles { get; set; } = [];
 }
 
+public class StaffAccountContactRow { public ContactKind Kind { get; set; } public string Value { get; set; } = string.Empty; public DateTime? VerifiedAt { get; set; } }
+
+public class StaffAccountGrantRow
+{
+    public Guid Id { get; set; }
+    public string Role { get; set; } = string.Empty;
+    public string? EditionName { get; set; }
+    public string Reason { get; set; } = string.Empty;
+    public string? GrantedByEmail { get; set; }
+    public DateTime GrantedAt { get; set; }
+    public DateTime? ExpiresAt { get; set; }
+    public DateTime? RevokedAt { get; set; }
+}
+
+public class StaffAccountSessionRow
+{
+    public Surface Surface { get; set; }
+    public DateTime StartedAt { get; set; }
+    public DateTime LastSeenAt { get; set; }
+    public DateTime IdleExpiresAt { get; set; }
+    public DateTime AbsoluteExpiresAt { get; set; }
+    public DateTime? RevokedAt { get; set; }
+    public bool MfaVerified { get; set; }
+}
+
+public class StaffAccountDetailRow
+{
+    public StaffAccountRow Summary { get; set; } = null!;
+    public Person Person { get; set; } = null!;
+    public int FailedLogins { get; set; }
+    public DateTime? MfaConfirmedAt { get; set; }
+    public List<StaffAccountContactRow> Contacts { get; set; } = [];
+    public List<StaffAccountGrantRow> Grants { get; set; } = [];
+    public List<StaffAccountSessionRow> Sessions { get; set; } = [];
+}
+
 public interface IAccountDao : IBaseDao<Account>
 {
     Task<Account?> RetrieveByEmailAsync(string email);
@@ -39,6 +75,9 @@ public interface IAccountDao : IBaseDao<Account>
 
     /// <summary>Every account, newest first, matched on name or email. <paramref name="staffOnly"/> keeps those with an active role grant.</summary>
     Task<PagerEntity<StaffAccountRow>> SearchAsync(string? text, bool staffOnly, int page, int max);
+
+    /// <summary>One account in full for staff: profile, contacts, every grant (past ones too) and its ten latest sessions. Null if unknown.</summary>
+    Task<StaffAccountDetailRow?> RetrieveStaffDetailAsync(Guid accountId);
 
     /// <summary>The person, their account, the unverified email contact and its verification token, in one transaction.</summary>
     Task InsertWithPersonAsync(Person person, Account account, VerifiedContact contact, EmailVerification verification);
@@ -115,6 +154,9 @@ public interface IRoleGrantDao : IBaseDao<RoleGrant>
 
     /// <summary>True when an active grant existed and is now revoked.</summary>
     Task<bool> RevokeAsync(Guid grantId);
+
+    /// <summary>True when the account holds, or ever held, any grant (revoked and expired ones count).</summary>
+    Task<bool> HasAnyForAccountAsync(Guid accountId);
 }
 
 public interface IAuditEventDao

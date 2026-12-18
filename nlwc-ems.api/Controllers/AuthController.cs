@@ -98,17 +98,21 @@ public class AuthController(IAccountService accountService, ISessionService sess
     /// <summary>Which sign-in methods the web app should offer.</summary>
     [AllowAnonymous]
     [HttpGet("providers")]
-    public ActionResult<ApiResponse<ProvidersDto>> Providers() => Ok(ApiResponse<ProvidersDto>.Ok(new ProvidersDto { Google = googleOptions.Value.Enabled }));
+    public ActionResult<ApiResponse<ProvidersDto>> Providers()
+        => Ok(ApiResponse<ProvidersDto>.Ok(new ProvidersDto { Google = googleOptions.Value.Enabled, GoogleAdmin = googleOptions.Value.AdminEnabled }));
 
-    /// <summary>Sends the browser to Google. The state, nonce and PKCE verifier wait in a short-lived encrypted cookie.</summary>
+    /// <summary>Sends the browser to Google. The state, nonce and PKCE verifier wait in a short-lived encrypted cookie.
+    /// <c>surface=admin</c> signs in to the admin console instead of the web app.</summary>
     [AllowAnonymous]
     [HttpGet("google/start")]
-    public IActionResult GoogleStart([FromQuery] string? next)
+    public IActionResult GoogleStart([FromQuery] string? next, [FromQuery] string? surface)
     {
-        if (!googleOptions.Value.Enabled) return NotFound();
+        var admin = string.Equals(surface, "admin", StringComparison.OrdinalIgnoreCase);
+        if (admin ? !googleOptions.Value.AdminEnabled : !googleOptions.Value.Enabled) return NotFound();
 
-        var begin = google.Begin();
-        var saved = JsonSerializer.Serialize(new GoogleState(begin.State, begin.Nonce, begin.CodeVerifier, SafeNext(next), DateTimeOffset.UtcNow.Add(GoogleStateLifetime).ToUnixTimeSeconds()));
+        var begin = google.Begin(admin ? googleOptions.Value.AdminRedirectUri : googleOptions.Value.RedirectUri);
+        var saved = JsonSerializer.Serialize(new GoogleState(begin.State, begin.Nonce, begin.CodeVerifier, SafeNext(next, admin),
+            DateTimeOffset.UtcNow.Add(GoogleStateLifetime).ToUnixTimeSeconds(), admin));
         Response.Cookies.Append(GoogleStateCookie, Convert.ToBase64String(encryptor.EncryptString(saved)), new CookieOptions
         {
             HttpOnly = true, Secure = security.Value.CookieSecure, SameSite = SameSiteMode.Lax, Path = "/api/v1/auth/google", MaxAge = GoogleStateLifetime
@@ -116,36 +120,44 @@ public class AuthController(IAccountService accountService, ISessionService sess
         return Redirect(begin.Url);
     }
 
-    /// <summary>Google sends the browser back here. Every outcome is a redirect to the web app; failures carry only a short code.</summary>
+    /// <summary>Google sends the browser back here, through the web app or the admin console. Every outcome is a redirect back to
+    /// where the sign-in started; failures carry only a short code.</summary>
     [AllowAnonymous]
     [HttpGet("google/callback")]
     public async Task<IActionResult> GoogleCallback([FromQuery] string? code, [FromQuery] string? state, [FromQuery] string? error)
     {
-        if (!googleOptions.Value.Enabled) return NotFound();
+        if (!googleOptions.Value.Enabled && !googleOptions.Value.AdminEnabled) return NotFound();
 
         var saved = ReadGoogleState();
         Response.Cookies.Delete(GoogleStateCookie, new CookieOptions { Path = "/api/v1/auth/google" });
-        var next = saved?.Next ?? "/dashboard";
+        var admin = saved?.Admin ?? false;
+        if (admin ? !googleOptions.Value.AdminEnabled : !googleOptions.Value.Enabled) return NotFound();
+        var next = saved?.Next ?? SafeNext(null, admin);
 
-        if (error is not null) return Back("/login", error == "access_denied" ? "google_cancelled" : "google_failed", next);
+        if (error is not null) return Back(admin, error == "access_denied" ? "google_cancelled" : "google_failed", next);
         if (saved is null || code is null || state is null || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(state), Encoding.UTF8.GetBytes(saved.State)))
-            return Back("/login", "google_failed", next);
+            return Back(admin, "google_failed", next);
 
         try
         {
-            var identity = await google.CompleteAsync(code, saved.Verifier, saved.Nonce);
-            var (token, _) = await googleSignIn.SignInAsync(identity);
-            StartSession(token, Surface.Web);
-            return Redirect(googleOptions.Value.WebBaseUrl.TrimEnd('/') + next);
+            var o = googleOptions.Value;
+            var identity = await google.CompleteAsync(code, saved.Verifier, saved.Nonce, admin ? o.AdminRedirectUri : o.RedirectUri);
+            var surface = admin ? Surface.Admin : Surface.Web;
+            var (token, _) = await googleSignIn.SignInAsync(identity, surface);
+            StartSession(token, surface);
+            return Redirect(BaseUrl(admin) + next);
         }
         catch (UnauthorizedException e)
         {
-            return Back("/login", e.Code ?? "google_failed", next);
+            return Back(admin, e.Code ?? "google_failed", next);
         }
     }
 
-    private RedirectResult Back(string path, string error, string next)
-        => Redirect($"{googleOptions.Value.WebBaseUrl.TrimEnd('/')}{path}?error={Uri.EscapeDataString(error)}&next={Uri.EscapeDataString(next)}");
+    private string BaseUrl(bool admin) => (admin ? googleOptions.Value.AdminBaseUrl : googleOptions.Value.WebBaseUrl).TrimEnd('/');
+
+    // The web app has a /login page; the admin console shows its sign-in form at any path while signed out.
+    private RedirectResult Back(bool admin, string error, string next)
+        => Redirect($"{BaseUrl(admin)}{(admin ? next : "/login")}{(admin && next.Contains('?') ? '&' : '?')}error={Uri.EscapeDataString(error)}{(admin ? "" : $"&next={Uri.EscapeDataString(next)}")}");
 
     private GoogleState? ReadGoogleState()
     {
@@ -162,8 +174,8 @@ public class AuthController(IAccountService accountService, ISessionService sess
     }
 
     /// <summary>Only a path on this site: starts with one slash, so never another host.</summary>
-    private static string SafeNext(string? next)
-        => next is { Length: > 0 and <= 300 } && next[0] == '/' && !next.StartsWith("//") && !next.Contains('\\') && !next.Contains('\r') && !next.Contains('\n') ? next : "/dashboard";
+    private static string SafeNext(string? next, bool admin = false)
+        => next is { Length: > 0 and <= 300 } && next[0] == '/' && !next.StartsWith("//") && !next.Contains('\\') && !next.Contains('\r') && !next.Contains('\n') ? next : admin ? "/" : "/dashboard";
 
-    private sealed record GoogleState(string State, string Nonce, string Verifier, string Next, long ExpiresAt);
+    private sealed record GoogleState(string State, string Nonce, string Verifier, string Next, long ExpiresAt, bool Admin = false);
 }

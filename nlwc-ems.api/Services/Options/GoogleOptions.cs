@@ -16,4 +16,13 @@ public class GoogleOptions
     public string WebBaseUrl { get; set; } = string.Empty;
 
     public bool Enabled => ClientId.Length > 0 && ClientSecret.Length > 0 && RedirectUri.Length > 0 && WebBaseUrl.Length > 0;
+
+    /// <summary>The same callback as the admin console's origin reaches it (through its <c>/api</c> proxy), so the staff session
+    /// cookie lands on the admin origin. Register it in the Google console next to <see cref="RedirectUri"/>.</summary>
+    public string AdminRedirectUri { get; set; } = string.Empty;
+
+    /// <summary>The admin console's origin. Staff are sent back to <c>{AdminBaseUrl}{next}</c>.</summary>
+    public string AdminBaseUrl { get; set; } = string.Empty;
+
+    public bool AdminEnabled => ClientId.Length > 0 && ClientSecret.Length > 0 && AdminRedirectUri.Length > 0 && AdminBaseUrl.Length > 0;
 }

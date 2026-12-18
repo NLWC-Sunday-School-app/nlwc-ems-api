@@ -28,6 +28,8 @@ public class RoleGrantDao(EmsDbContext dbContext, IHttpContextAccessor httpConte
             .ToListAsync();
     }
 
+    public Task<bool> HasAnyForAccountAsync(Guid accountId) => DbContext.Set<RoleGrant>().AnyAsync(g => g.AccountId == accountId);
+
     public async Task<bool> RevokeAsync(Guid grantId)
     {
         var grant = await DbContext.Set<RoleGrant>().AsNoTracking().FirstOrDefaultAsync(g => g.Id == grantId && g.RevokedAt == null);

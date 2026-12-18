@@ -43,6 +43,18 @@ public class RoleGrantService(IRoleGrantDao grantDao, IRoleDao roleDao, IAccount
         });
     }
 
+    public async Task<bool> GrantIfNeverGrantedAsync(Guid accountId, string roleKey)
+    {
+        if (await grantDao.HasAnyForAccountAsync(accountId)) return false;
+        var role = await roleDao.RetrieveByKeyAsync(roleKey) ?? throw new InvalidOperationException($"Security:DefaultAdminRole names an unknown role '{roleKey}'.");
+        // No person granted this, so the account stands as its own granter; the reason says why. Audited like any insert.
+        await InsertOrThrowAsync(new RoleGrant
+        {
+            Id = Guid.NewGuid(), AccountId = accountId, RoleId = role.Id, GrantedBy = accountId, Reason = "Automatic: first sign-in to the admin console"
+        });
+        return true;
+    }
+
     public async Task RevokeAsync(Guid actorAccountId, Guid grantId, string reason)
     {
         if (!await grantDao.RevokeAsync(grantId)) throw new NotFoundException("Grant not found, or already revoked.");
@@ -57,19 +69,42 @@ public class RoleGrantService(IRoleGrantDao grantDao, IRoleDao roleDao, IAccount
 
 public class StaffAccountService(IAccountDao accountDao) : IStaffAccountService
 {
+    private static StaffAccountDto ToDto(StaffAccountRow r, DateTime now) => new()
+    {
+        AccountId = r.AccountId, PersonId = r.PersonId, Email = r.Email, GivenName = r.GivenName, FamilyName = r.FamilyName,
+        Status = r.Status, Locked = r.LockedUntil > now, LockedUntil = r.LockedUntil > now ? r.LockedUntil : null,
+        HasPassword = r.HasPassword, HasGoogle = r.HasGoogle, EmailVerified = r.EmailVerified, MfaEnabled = r.MfaEnabled,
+        DateCreated = r.DateCreated, LastSeenAt = r.LastSeenAt, Roles = r.Roles
+    };
+
     public async Task<PagerEntity<StaffAccountDto>> SearchAsync(string? text, bool staffOnly, int page, int max)
     {
         var rows = await accountDao.SearchAsync(text, staffOnly, page, max);
         var now = DateTime.UtcNow;
-        return new PagerEntity<StaffAccountDto>
+        return new PagerEntity<StaffAccountDto> { Page = rows.Page, Max = rows.Max, Count = rows.Count, Data = rows.Data.Select(r => ToDto(r, now)).ToList() };
+    }
+
+    public async Task<StaffAccountDetailDto> GetDetailAsync(Guid accountId)
+    {
+        var d = await accountDao.RetrieveStaffDetailAsync(accountId) ?? throw new NotFoundException("Account not found.");
+        var now = DateTime.UtcNow;
+        return new StaffAccountDetailDto
         {
-            Page = rows.Page, Max = rows.Max, Count = rows.Count,
-            Data = rows.Data.Select(r => new StaffAccountDto
+            Account = ToDto(d.Summary, now),
+            MiddleName = d.Person.MiddleName, DateOfBirth = d.Person.DateOfBirth, Gender = d.Person.Gender, MaritalStatus = d.Person.MaritalStatus,
+            City = d.Person.City, Country = d.Person.Country, FailedLogins = d.FailedLogins, MfaConfirmedAt = d.MfaConfirmedAt,
+            Contacts = d.Contacts.Select(c => new StaffAccountContactDto { Kind = c.Kind, Value = c.Value, VerifiedAt = c.VerifiedAt }).ToList(),
+            Grants = d.Grants.Select(g => new StaffAccountGrantDto
             {
-                AccountId = r.AccountId, PersonId = r.PersonId, Email = r.Email, GivenName = r.GivenName, FamilyName = r.FamilyName,
-                Status = r.Status, Locked = r.LockedUntil > now, LockedUntil = r.LockedUntil > now ? r.LockedUntil : null,
-                HasPassword = r.HasPassword, HasGoogle = r.HasGoogle, EmailVerified = r.EmailVerified, MfaEnabled = r.MfaEnabled,
-                DateCreated = r.DateCreated, LastSeenAt = r.LastSeenAt, Roles = r.Roles
+                Id = g.Id, Role = g.Role, EditionName = g.EditionName, Reason = g.Reason, GrantedByEmail = g.GrantedByEmail,
+                GrantedAt = g.GrantedAt, ExpiresAt = g.ExpiresAt, RevokedAt = g.RevokedAt
+            }).ToList(),
+            Sessions = d.Sessions.Select(s =>
+            {
+                // A session ends when revoked, or at whichever expiry comes first.
+                var expiry = s.IdleExpiresAt < s.AbsoluteExpiresAt ? s.IdleExpiresAt : s.AbsoluteExpiresAt;
+                var ended = s.RevokedAt ?? (expiry <= now ? expiry : null);
+                return new StaffAccountSessionDto { Surface = s.Surface, StartedAt = s.StartedAt, LastSeenAt = s.LastSeenAt, EndedAt = ended, Active = ended is null, MfaVerified = s.MfaVerified };
             }).ToList()
         };
     }

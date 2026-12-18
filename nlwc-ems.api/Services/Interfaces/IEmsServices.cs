@@ -58,6 +58,9 @@ public interface IRoleService : IBaseService<Role>
 public interface IStaffAccountService
 {
     Task<PagerEntity<StaffAccountDto>> SearchAsync(string? text, bool staffOnly, int page, int max);
+
+    /// <summary>Throws <see cref="NotFoundException"/> for an unknown account.</summary>
+    Task<StaffAccountDetailDto> GetDetailAsync(Guid accountId);
 }
 
 public interface IRoleGrantService : IBaseService<RoleGrant>
@@ -68,6 +71,9 @@ public interface IRoleGrantService : IBaseService<RoleGrant>
 
     Task<RoleGrant> GrantAsync(Guid actorAccountId, GrantRoleRequest request);
     Task RevokeAsync(Guid actorAccountId, Guid grantId, string reason);
+
+    /// <summary>Grants <paramref name="roleKey"/> church-wide if the account has never held any role. Returns whether it did.</summary>
+    Task<bool> GrantIfNeverGrantedAsync(Guid accountId, string roleKey);
 
     /// <summary>Finds an account by exact email so a grant can name it. Null when there is none.</summary>
     Task<StaffLookupDto?> LookupAsync(string email);

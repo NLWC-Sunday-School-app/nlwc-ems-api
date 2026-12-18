@@ -90,6 +90,10 @@ public class SessionService(IAuthSessionDao sessionDao, IRoleGrantService grantS
 
     public async Task<(string Token, SessionPrincipal Principal)> CreateAsync(Guid accountId, Surface surface)
     {
+        // Before the session resolves, so the new role is in its permissions straight away (behind MFA, like any staff role).
+        if (surface == Surface.Admin && security.Value.DefaultAdminRole is { Length: > 0 } role)
+            await grantService.GrantIfNeverGrantedAsync(accountId, role);
+
         var token = tokens.NewToken();
         var now = DateTime.UtcNow;
         await sessionDao.InsertAsync(new AuthSession

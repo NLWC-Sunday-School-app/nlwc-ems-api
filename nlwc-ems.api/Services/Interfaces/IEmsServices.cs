@@ -267,6 +267,10 @@ public interface ICampReviewService : IBaseService<CampDecision>
     /// <summary>A human decision. Approval needs a camp capacity and room in it. Returns what happened to the approval email,
     /// or null when none was due (not an approval, or the request was already approved).</summary>
     Task<string?> DecideAsync(Guid staffPersonId, Guid registrationId, CampDecisionKind decision, string reason);
+
+    /// <summary>One decision for many requests of an edition, all or nothing: every request must be in the edition's camp queue, and
+    /// approving must fit the places left. Requests that already hold this decision are left as they are.</summary>
+    Task<CampBulkDecisionResultDto> DecideManyAsync(Guid staffPersonId, Guid editionId, IReadOnlyCollection<Guid> registrationIds, CampDecisionKind decision, string reason);
 }
 
 /// <summary>Child check-in and check-out at the gate, from the admin console. Walk-in children are checked in and out every event

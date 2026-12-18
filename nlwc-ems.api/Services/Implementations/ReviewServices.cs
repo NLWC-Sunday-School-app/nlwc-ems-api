@@ -122,25 +122,70 @@ public class CampReviewService(ICampDecisionDao decisionDao, IRegistrationDao re
 
         if (decision == CampDecisionKind.Approved)
         {
-            var edition = await editionDao.RetrieveByIdAsync(registration.EditionId) ?? throw new NotFoundException("Edition not found.");
-            if (edition.CampCapacity is not { } capacity)
-                throw new AppException("Set the camp capacity before approving anyone.", isConflict: true, code: "camp_capacity_not_set");
+            var capacity = await RequireCapacityAsync(registration.EditionId);
             // Someone already approved keeps their place when their own decision is re-saved.
             var others = queue.Count(r => r.Decision == CampDecisionKind.Approved && r.RegistrationId != registrationId);
             if (others >= capacity)
                 throw new AppException("Camp is full. Waitlist this person instead.", isConflict: true, code: "camp_full");
         }
 
-        await decisionDao.InsertAsync(new CampDecision { Id = Guid.NewGuid(), RegistrationId = registrationId, Decision = decision, Reason = reason.Trim(), DecidedBy = staffPersonId });
+        return await RecordAsync(staffPersonId, registration.EditionId, row, decision, reason.Trim());
+    }
+
+    public async Task<CampBulkDecisionResultDto> DecideManyAsync(Guid staffPersonId, Guid editionId, IReadOnlyCollection<Guid> registrationIds, CampDecisionKind decision, string reason)
+    {
+        var ids = registrationIds.Distinct().ToList();
+        if (ids.Count == 0) throw new AppException("Choose at least one camp request.", code: "camp_none_selected");
+        var queue = await decisionDao.RetrieveQueueAsync(editionId);
+        var byId = queue.ToDictionary(r => r.RegistrationId);
+        // All or nothing: a selection with anyone who cannot be reviewed here saves no decision at all.
+        if (ids.Any(id => !byId.ContainsKey(id)))
+            throw new AppException("Some of the selected requests can no longer be reviewed. Refresh the list and try again.", isConflict: true, code: "camp_not_reviewable");
+
+        var rows = ids.Select(id => byId[id]).ToList();
+        var changing = rows.Where(r => r.Decision != decision).ToList();
+
+        if (decision == CampDecisionKind.Approved)
+        {
+            var capacity = await RequireCapacityAsync(editionId);
+            var approved = queue.Count(r => r.Decision == CampDecisionKind.Approved);
+            var left = Math.Max(capacity - approved, 0);
+            if (changing.Count > left)
+                throw new AppException($"Only {left} camp place{(left == 1 ? "" : "s")} left, and {changing.Count} of the selected requests are not yet approved. Approve fewer, or waitlist the rest.",
+                    isConflict: true, code: "camp_full");
+        }
+
+        var result = new CampBulkDecisionResultDto { Unchanged = rows.Count - changing.Count };
+        var trimmed = reason.Trim();
+        foreach (var row in changing)
+        {
+            var emailMessage = await RecordAsync(staffPersonId, editionId, row, decision, trimmed);
+            result.Decided++;
+            if (emailMessage is not null) result.EmailMessages.Add($"{row.GivenName} {row.FamilyName}: {emailMessage}");
+        }
+        return result;
+    }
+
+    private async Task<int> RequireCapacityAsync(Guid editionId)
+    {
+        var edition = await editionDao.RetrieveByIdAsync(editionId) ?? throw new NotFoundException("Edition not found.");
+        return edition.CampCapacity
+            ?? throw new AppException("Set the camp capacity before approving anyone.", isConflict: true, code: "camp_capacity_not_set");
+    }
+
+    /// <summary>Saves one decision with its audit entry, and emails the family when the request first becomes an approval.</summary>
+    private async Task<string?> RecordAsync(Guid staffPersonId, Guid editionId, CampQueueRow row, CampDecisionKind decision, string reason)
+    {
+        await decisionDao.InsertAsync(new CampDecision { Id = Guid.NewGuid(), RegistrationId = row.RegistrationId, Decision = decision, Reason = reason, DecidedBy = staffPersonId });
         await auditPublisher.PublishAsync(new EntityAuditEvent
         {
-            EntityType = nameof(Registration), RecordId = registrationId.ToString(), DisplayName = row.Reference, Action = $"camp.{decision.ToString().ToLowerInvariant()}",
-            Reason = reason.Trim(), EditionId = registration.EditionId
+            EntityType = nameof(Registration), RecordId = row.RegistrationId.ToString(), DisplayName = row.Reference, Action = $"camp.{decision.ToString().ToLowerInvariant()}",
+            Reason = reason, EditionId = editionId
         });
 
         // The family hears once, when the request first becomes an approval; re-saving an approval does not email again.
         if (decision != CampDecisionKind.Approved || row.Decision == CampDecisionKind.Approved) return null;
-        return (await notifier.NotifyCampApprovedAsync(registrationId)).Message;
+        return (await notifier.NotifyCampApprovedAsync(row.RegistrationId)).Message;
     }
 }
 

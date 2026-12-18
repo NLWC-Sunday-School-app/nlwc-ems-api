@@ -240,6 +240,57 @@ public sealed class StaffReviewTests(TestApp app)
     }
 
     [Fact]
+    public async Task Many_requests_can_be_decided_at_once_all_or_nothing()
+    {
+        var (edition, _, a, b) = await CampEdition(capacity: 2, kids: 3);
+        var officer = await h.StaffWith("registration_officer");
+        var viewer = await h.StaffWith("finance_officer");
+        const string Url = "/api/v1/admin/camp/decisions";
+        var queue = await Harness.Data(await h.Send(HttpMethod.Get, $"/api/v1/admin/camp?editionId={edition}", officer.Headers));
+        var all = queue.GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("registrationId").GetGuid()).ToList();
+        var third = all.Single(id => id != a && id != b);
+        await using var c = await app.Db.OpenConnectionAsync();
+        Task<int> Decisions() => c.ExecuteScalarAsync<int>("SELECT count(*) FROM camp_decisions WHERE registration_id IN @all", new { all });
+
+        (await h.Send(HttpMethod.Post, Url, viewer.Headers, new { editionId = edition, registrationIds = all, decision = "Waitlisted", reason = "x" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await h.Send(HttpMethod.Post, Url, officer.Headers, new { editionId = edition, registrationIds = Array.Empty<Guid>(), decision = "Waitlisted", reason = "x" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Three cannot fit in two places: nobody is approved.
+        var tooMany = await h.Send(HttpMethod.Post, Url, officer.Headers, new { editionId = edition, registrationIds = all, decision = "Approved", reason = "Fit to camp" });
+        tooMany.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await Harness.Code(tooMany)).Should().Be("camp_full");
+        (await Decisions()).Should().Be(0);
+
+        // One unknown request spoils the whole selection.
+        var stranger = await h.Send(HttpMethod.Post, Url, officer.Headers, new { editionId = edition, registrationIds = new[] { a, Guid.NewGuid() }, decision = "Waitlisted", reason = "x" });
+        stranger.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await Harness.Code(stranger)).Should().Be("camp_not_reviewable");
+        (await Decisions()).Should().Be(0);
+
+        var approved = await Harness.Data(await h.Send(HttpMethod.Post, Url, officer.Headers, new { editionId = edition, registrationIds = new[] { a, b }, decision = "Approved", reason = "Fit to camp" }));
+        approved.GetProperty("decided").GetInt32().Should().Be(2);
+        approved.GetProperty("unchanged").GetInt32().Should().Be(0);
+        approved.GetProperty("emailMessages").GetArrayLength().Should().Be(2);
+
+        // Re-approving the two approved ones fits (they keep their places) and records nothing new; the third still does not fit.
+        var again = await Harness.Data(await h.Send(HttpMethod.Post, Url, officer.Headers, new { editionId = edition, registrationIds = new[] { a, b }, decision = "Approved", reason = "Still fit" }));
+        again.GetProperty("decided").GetInt32().Should().Be(0);
+        again.GetProperty("unchanged").GetInt32().Should().Be(2);
+        (await Harness.Code(await h.Send(HttpMethod.Post, Url, officer.Headers, new { editionId = edition, registrationIds = new[] { a, third }, decision = "Approved", reason = "x" }))).Should().Be("camp_full");
+
+        var waitlisted = await Harness.Data(await h.Send(HttpMethod.Post, Url, officer.Headers, new { editionId = edition, registrationIds = new[] { b, third }, decision = "Waitlisted", reason = "Camp is full" }));
+        waitlisted.GetProperty("decided").GetInt32().Should().Be(2);
+        (await Decisions()).Should().Be(4);
+
+        var after = await Harness.Data(await h.Send(HttpMethod.Get, $"/api/v1/admin/camp?editionId={edition}", officer.Headers));
+        after.GetProperty("approved").GetInt32().Should().Be(1);
+        var rows = after.GetProperty("rows").EnumerateArray().ToDictionary(r => r.GetProperty("registrationId").GetGuid());
+        rows[a].GetProperty("decision").GetString().Should().Be("Approved");
+        rows[b].GetProperty("decision").GetString().Should().Be("Waitlisted");
+        rows[third].GetProperty("decisionReason").GetString().Should().Be("Camp is full");
+    }
+
+    [Fact]
     public async Task Only_a_submitted_camp_request_can_be_reviewed()
     {
         var (edition, family, a, _) = await CampEdition(capacity: 5, kids: 1);

@@ -254,3 +254,21 @@ public class CampDecisionRequest
     [Required] public CampDecisionKind? Decision { get; set; }
     [Required, MaxLength(500)] public string Reason { get; set; } = string.Empty;
 }
+
+public class CampBulkDecisionRequest
+{
+    [Required] public Guid? EditionId { get; set; }
+    [Required, MinLength(1), MaxLength(100)] public List<Guid> RegistrationIds { get; set; } = [];
+    [Required] public CampDecisionKind? Decision { get; set; }
+    [Required, MaxLength(500)] public string Reason { get; set; } = string.Empty;
+}
+
+public class CampBulkDecisionResultDto
+{
+    /// <summary>Requests that got the new decision.</summary>
+    public int Decided { get; set; }
+    /// <summary>Selected requests that already held this decision and were left as they are.</summary>
+    public int Unchanged { get; set; }
+    /// <summary>What happened to each approval email that was due, prefixed with the child's name.</summary>
+    public List<string> EmailMessages { get; set; } = [];
+}

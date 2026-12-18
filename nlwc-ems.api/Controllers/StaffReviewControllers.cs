@@ -91,4 +91,13 @@ public class StaffCampController(ICampReviewService campService, IStaffRegistrat
         var emailMessage = await campService.DecideAsync(User.GetPersonId(), registrationId, request.Decision!.Value, request.Reason);
         return Ok(ApiResponse<CampDecisionResultDto>.Ok(new CampDecisionResultDto { EmailMessage = emailMessage }, "Decision recorded."));
     }
+
+    [HttpPost("decisions")]
+    public async Task<ActionResult<ApiResponse<CampBulkDecisionResultDto>>> DecideMany([FromBody] CampBulkDecisionRequest request)
+    {
+        var editionId = request.EditionId!.Value;
+        if (!User.HasPermissionWithMfa(EmsPermissions.Registrations.Edit, editionId)) return Denied(EmsPermissions.Registrations.Edit, editionId);
+        var result = await campService.DecideManyAsync(User.GetPersonId(), editionId, request.RegistrationIds, request.Decision!.Value, request.Reason);
+        return Ok(ApiResponse<CampBulkDecisionResultDto>.Ok(result, "Decisions recorded."));
+    }
 }

@@ -92,7 +92,7 @@ public sealed class TestApp : IAsyncLifetime
         Environment.SetEnvironmentVariable("Google__ClientSecret", "test-secret");
         Environment.SetEnvironmentVariable("Google__RedirectUri", "http://localhost:3000/api/v1/auth/google/callback");
         Environment.SetEnvironmentVariable("Google__WebBaseUrl", "http://localhost:3000");
-        Environment.SetEnvironmentVariable("Google__AdminRedirectUri", "http://localhost:3001/api/v1/auth/google/callback");
+        Environment.SetEnvironmentVariable("Google__AdminRedirectUri", "http://localhost:3001/api/v1/auth/google/admin/callback");
         Environment.SetEnvironmentVariable("Google__AdminBaseUrl", "http://localhost:3001");
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
             b.ConfigureTestServices(s =>

@@ -181,6 +181,8 @@ public sealed class GoogleSignInTests(TestApp app)
     }
 
     // ---- admin console ----
+    private const string AdminCallback = "/api/v1/auth/google/admin/callback";
+
     [Fact]
     public async Task Admin_sign_in_returns_to_the_console_with_an_admin_session_that_still_needs_mfa()
     {
@@ -190,10 +192,10 @@ public sealed class GoogleSignInTests(TestApp app)
         var (cookie, state, _) = await Start("/users", admin: true);
         app.Google.Identity = new GoogleIdentity("sub-" + Guid.NewGuid(), user.Email, true, "Ada", "Obi");
 
-        var callback = await Get($"/api/v1/auth/google/callback?code=good&state={state}", cookie);
+        var callback = await Get($"{AdminCallback}?code=good&state={state}", cookie);
 
         callback.Headers.Location!.ToString().Should().Be("http://localhost:3001/users");
-        app.Google.LastRedirectUri.Should().Be("http://localhost:3001/api/v1/auth/google/callback");
+        app.Google.LastRedirectUri.Should().Be("http://localhost:3001/api/v1/auth/google/admin/callback");
         var session = SessionFrom(callback)!;
         var me = await Harness.Data(await Get("/api/v1/auth/me", session));
         me.GetProperty("surface").GetString().Should().BeEquivalentTo("admin");
@@ -207,11 +209,38 @@ public sealed class GoogleSignInTests(TestApp app)
         var (cookie, state, _) = await Start(admin: true);
         app.Google.Identity = new GoogleIdentity("sub-" + Guid.NewGuid(), email, true, "Ada", "Obi");
 
-        var callback = await Get($"/api/v1/auth/google/callback?code=good&state={state}", cookie);
+        var callback = await Get($"{AdminCallback}?code=good&state={state}", cookie);
 
         callback.Headers.Location!.ToString().Should().Be("http://localhost:3001/?error=google_no_account");
         SessionFrom(callback).Should().BeNull();
         await using var c = await app.Db.OpenConnectionAsync();
         (await c.ExecuteScalarAsync<int>("SELECT count(*) FROM accounts WHERE email = @email", new { email })).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("code=good&state=whatever", "google_failed")]   // the state cookie expired or never arrived
+    [InlineData("error=access_denied", "google_cancelled")]
+    public async Task Without_its_state_cookie_the_admin_callback_still_returns_to_the_console(string query, string code)
+    {
+        var callback = await Get($"{AdminCallback}?{query}");
+        callback.Headers.Location!.ToString().Should().Be($"http://localhost:3001/?error={code}");
+        SessionFrom(callback).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_sign_in_started_for_one_surface_cannot_finish_on_the_other()
+    {
+        var user = await h.NewUser(tag: "gcross");
+        app.Google.Identity = new GoogleIdentity("sub-" + Guid.NewGuid(), user.Email, true, "Ada", "Obi");
+
+        var (webCookie, webState, _) = await Start("/dashboard");
+        var onAdmin = await Get($"{AdminCallback}?code=good&state={webState}", webCookie);
+        onAdmin.Headers.Location!.ToString().Should().Be("http://localhost:3001/?error=google_failed");
+        SessionFrom(onAdmin).Should().BeNull();
+
+        var (adminCookie, adminState, _) = await Start("/users", admin: true);
+        var onWeb = await Get($"/api/v1/auth/google/callback?code=good&state={adminState}", adminCookie);
+        onWeb.Headers.Location!.ToString().Should().StartWith("http://localhost:3000/login?error=google_failed");
+        SessionFrom(onWeb).Should().BeNull();
     }
 }

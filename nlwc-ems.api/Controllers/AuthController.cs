@@ -120,18 +120,28 @@ public class AuthController(IAccountService accountService, ISessionService sess
         return Redirect(begin.Url);
     }
 
-    /// <summary>Google sends the browser back here, through the web app or the admin console. Every outcome is a redirect back to
-    /// where the sign-in started; failures carry only a short code.</summary>
+    /// <summary>Google sends the browser back here after a web app sign-in. Every outcome is a redirect to the web app; failures carry
+    /// only a short code.</summary>
     [AllowAnonymous]
     [HttpGet("google/callback")]
-    public async Task<IActionResult> GoogleCallback([FromQuery] string? code, [FromQuery] string? state, [FromQuery] string? error)
+    public Task<IActionResult> GoogleCallback([FromQuery] string? code, [FromQuery] string? state, [FromQuery] string? error)
+        => CompleteGoogleAsync(admin: false, code, state, error);
+
+    /// <summary>The admin console's own callback (<see cref="GoogleOptions.AdminRedirectUri"/>). A separate address so that even when
+    /// the state cookie has expired or gone missing, the person is sent back to the console, not the web app.</summary>
+    [AllowAnonymous]
+    [HttpGet("google/admin/callback")]
+    public Task<IActionResult> GoogleAdminCallback([FromQuery] string? code, [FromQuery] string? state, [FromQuery] string? error)
+        => CompleteGoogleAsync(admin: true, code, state, error);
+
+    private async Task<IActionResult> CompleteGoogleAsync(bool admin, string? code, string? state, string? error)
     {
-        if (!googleOptions.Value.Enabled && !googleOptions.Value.AdminEnabled) return NotFound();
+        if (admin ? !googleOptions.Value.AdminEnabled : !googleOptions.Value.Enabled) return NotFound();
 
         var saved = ReadGoogleState();
         Response.Cookies.Delete(GoogleStateCookie, new CookieOptions { Path = "/api/v1/auth/google" });
-        var admin = saved?.Admin ?? false;
-        if (admin ? !googleOptions.Value.AdminEnabled : !googleOptions.Value.Enabled) return NotFound();
+        // A sign-in started for the other surface never completes here: the redirect URI it was issued for would not match anyway.
+        if (saved is not null && saved.Admin != admin) saved = null;
         var next = saved?.Next ?? SafeNext(null, admin);
 
         if (error is not null) return Back(admin, error == "access_denied" ? "google_cancelled" : "google_failed", next);

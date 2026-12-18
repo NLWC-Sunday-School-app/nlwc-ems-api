@@ -147,7 +147,7 @@ public abstract class BaseDao<TContext, T>(
     }
 
     /// <summary>Null outside an authenticated request (sign-up, seeding): an absent stamp is fine, a failed save is not.</summary>
-    private string? CurrentUserId => httpContextAccessor.HttpContext?.User.GetUserIdOrNull();
+    protected string? CurrentUserId => httpContextAccessor.HttpContext?.User.GetUserIdOrNull();
 
-    private string? CurrentIp => httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+    protected string? CurrentIp => httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
 }

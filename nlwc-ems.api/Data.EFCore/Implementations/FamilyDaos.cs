@@ -31,6 +31,13 @@ public class GuardianAuthorizationDao(EmsDbContext dbContext, IHttpContextAccess
             await InsertAsync(authorization);   // audited as a Create by BaseDao
         });
 
+    public Task<List<GuardianRow>> RetrieveGuardiansAsync(Guid dependantPersonId)
+        => (from g in Query()
+            join p in DbContext.Set<Person>().AsNoTracking() on g.GuardianPersonId equals p.Id
+            where g.DependantPersonId == dependantPersonId && g.RevokedAt == null
+            orderby g.DateCreated, g.Id
+            select new GuardianRow { PersonId = p.Id, GivenName = p.GivenName, FamilyName = p.FamilyName, Relationship = g.DeclaredRelationship }).ToListAsync();
+
     private PersonRelationship Stamped(PersonRelationship r)
     {
         StampNew(r);

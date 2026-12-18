@@ -264,3 +264,28 @@ public interface ICampReviewService : IBaseService<CampDecision>
     /// <summary>A human decision. Approval needs a camp capacity and room in it.</summary>
     Task DecideAsync(Guid staffPersonId, Guid registrationId, CampDecisionKind decision, string reason);
 }
+
+/// <summary>Child check-in and check-out at the gate, from the admin console. Walk-in children are checked in and out every event
+/// day; campers arrive once and depart once. The controller checks permissions against the edition.</summary>
+public interface ICustodyService
+{
+    Task<Guid> GetEditionIdAsync(Guid registrationId);
+
+    /// <summary>The children expected on <paramref name="day"/> (default today), filtered by name or reference.</summary>
+    Task<CheckinRosterDto> GetRosterAsync(Guid editionId, DateOnly? day, string? text);
+
+    /// <summary>One child with the adults who may collect them. Logged as a read of the collector list.</summary>
+    Task<CheckinChildDto> GetChildAsync(Guid actorAccountId, Guid registrationId, DateOnly? day);
+
+    /// <summary>Checks a walk-in child in for today, or records a camper's arrival, then emails the parent.</summary>
+    Task<CustodyActionResultDto> CheckInAsync(Guid staffPersonId, Guid registrationId, CheckInRequest request);
+
+    /// <summary>Releases the child to a listed adult whose identity the officer checked, or, when
+    /// <paramref name="canReleaseUnlisted"/>, to an unlisted adult with a reason. Then emails the parent.</summary>
+    Task<CustodyActionResultDto> CheckOutAsync(Guid staffPersonId, Guid registrationId, CheckOutRequest request, bool canReleaseUnlisted);
+
+    /// <summary>Undoes the latest step: the checkout if there is one, else the check-in. Audited with the values it removed.</summary>
+    Task<CheckinRowDto> ReverseAsync(Guid staffPersonId, Guid registrationId, ReverseCustodyRequest request);
+
+    Task<CheckinSummaryDto> GetSummaryAsync(Guid editionId, DateOnly? day);
+}

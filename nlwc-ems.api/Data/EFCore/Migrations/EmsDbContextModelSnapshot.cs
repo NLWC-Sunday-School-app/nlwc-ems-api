@@ -593,6 +593,137 @@ namespace nlwc.ems.Data.EFCore.Migrations
                     b.ToTable("camp_decisions", (string)null);
                 });
 
+            modelBuilder.Entity("nlwc.ems.Core.Models.CampStay", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BroughtBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("brought_by");
+
+                    b.Property<DateTime>("CheckedInAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("checked_in_at");
+
+                    b.Property<Guid>("CheckedInBy")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("checked_in_by");
+
+                    b.Property<DateTime?>("CheckedOutAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("checked_out_at");
+
+                    b.Property<Guid?>("CheckedOutBy")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("checked_out_by");
+
+                    b.Property<string>("CollectorName")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("collector_name");
+
+                    b.Property<string>("CollectorRelationship")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("collector_relationship");
+
+                    b.Property<string>("CollectorSource")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("collector_source");
+
+                    b.Property<Guid?>("CollectorSourceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("collector_source_id");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("CreatedByIp")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("created_by_ip");
+
+                    b.Property<DateTime>("DateCreated")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("date_created");
+
+                    b.Property<DateTime>("DateModified")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("date_modified");
+
+                    b.Property<Guid>("EditionId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("edition_id");
+
+                    b.Property<bool>("IdentityVerified")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("identity_verified");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("modified_by");
+
+                    b.Property<string>("ModifiedByIp")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("modified_by_ip");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("person_id");
+
+                    b.Property<Guid>("RegistrationId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("registration_id");
+
+                    b.Property<Guid?>("ReleaseApprovedBy")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("release_approved_by");
+
+                    b.Property<string>("ReleaseReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)")
+                        .HasColumnName("release_reason");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_camp_stays");
+
+                    b.HasIndex("CheckedInBy")
+                        .HasDatabaseName("ix_camp_stays_checked_in_by");
+
+                    b.HasIndex("CheckedOutBy")
+                        .HasDatabaseName("ix_camp_stays_checked_out_by");
+
+                    b.HasIndex("EditionId")
+                        .HasDatabaseName("ix_camp_stays_edition_id");
+
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("ix_camp_stays_person_id");
+
+                    b.HasIndex("RegistrationId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_camp_stays_one_per_registration");
+
+                    b.HasIndex("ReleaseApprovedBy")
+                        .HasDatabaseName("ix_camp_stays_release_approved_by");
+
+                    b.ToTable("camp_stays", (string)null);
+                });
+
             modelBuilder.Entity("nlwc.ems.Core.Models.ConsentRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -684,6 +815,144 @@ namespace nlwc.ems.Data.EFCore.Migrations
                         .HasDatabaseName("ix_consent_records_registration_id_kind_date_created");
 
                     b.ToTable("consent_records", (string)null);
+                });
+
+            modelBuilder.Entity("nlwc.ems.Core.Models.DayAttendance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BroughtBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("brought_by");
+
+                    b.Property<DateTime>("CheckedInAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("checked_in_at");
+
+                    b.Property<Guid>("CheckedInBy")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("checked_in_by");
+
+                    b.Property<DateTime?>("CheckedOutAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("checked_out_at");
+
+                    b.Property<Guid?>("CheckedOutBy")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("checked_out_by");
+
+                    b.Property<string>("CollectorName")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("collector_name");
+
+                    b.Property<string>("CollectorRelationship")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("collector_relationship");
+
+                    b.Property<string>("CollectorSource")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("collector_source");
+
+                    b.Property<Guid?>("CollectorSourceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("collector_source_id");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("CreatedByIp")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("created_by_ip");
+
+                    b.Property<DateTime>("DateCreated")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("date_created");
+
+                    b.Property<DateTime>("DateModified")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("date_modified");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<Guid>("EditionId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("edition_id");
+
+                    b.Property<bool>("IdentityVerified")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("identity_verified");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("modified_by");
+
+                    b.Property<string>("ModifiedByIp")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("modified_by_ip");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("person_id");
+
+                    b.Property<Guid>("RegistrationId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("registration_id");
+
+                    b.Property<Guid?>("ReleaseApprovedBy")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("release_approved_by");
+
+                    b.Property<string>("ReleaseReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)")
+                        .HasColumnName("release_reason");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_day_attendances");
+
+                    b.HasIndex("CheckedInBy")
+                        .HasDatabaseName("ix_day_attendances_checked_in_by");
+
+                    b.HasIndex("CheckedOutBy")
+                        .HasDatabaseName("ix_day_attendances_checked_out_by");
+
+                    b.HasIndex("EditionId")
+                        .HasDatabaseName("ix_day_attendances_edition_id");
+
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("ix_day_attendances_person_id");
+
+                    b.HasIndex("ReleaseApprovedBy")
+                        .HasDatabaseName("ix_day_attendances_release_approved_by");
+
+                    b.HasIndex("EditionId", "Day")
+                        .HasDatabaseName("ix_day_attendances_edition_id_day");
+
+                    b.HasIndex("RegistrationId", "Day")
+                        .IsUnique()
+                        .HasDatabaseName("ix_day_attendances_one_per_day");
+
+                    b.ToTable("day_attendances", (string)null);
                 });
 
             modelBuilder.Entity("nlwc.ems.Core.Models.Device", b =>
@@ -3489,6 +3758,47 @@ namespace nlwc.ems.Data.EFCore.Migrations
                         .HasConstraintName("fk_camp_decisions_registrations_registration_id");
                 });
 
+            modelBuilder.Entity("nlwc.ems.Core.Models.CampStay", b =>
+                {
+                    b.HasOne("nlwc.ems.Core.Models.Person", null)
+                        .WithMany()
+                        .HasForeignKey("CheckedInBy")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_camp_stays_people_checked_in_by");
+
+                    b.HasOne("nlwc.ems.Core.Models.Person", null)
+                        .WithMany()
+                        .HasForeignKey("CheckedOutBy")
+                        .HasConstraintName("fk_camp_stays_people_checked_out_by");
+
+                    b.HasOne("nlwc.ems.Core.Models.EventEdition", null)
+                        .WithMany()
+                        .HasForeignKey("EditionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_camp_stays_event_editions_edition_id");
+
+                    b.HasOne("nlwc.ems.Core.Models.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_camp_stays_people_person_id");
+
+                    b.HasOne("nlwc.ems.Core.Models.Registration", null)
+                        .WithMany()
+                        .HasForeignKey("RegistrationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_camp_stays_registrations_registration_id");
+
+                    b.HasOne("nlwc.ems.Core.Models.Person", null)
+                        .WithMany()
+                        .HasForeignKey("ReleaseApprovedBy")
+                        .HasConstraintName("fk_camp_stays_people_release_approved_by");
+                });
+
             modelBuilder.Entity("nlwc.ems.Core.Models.ConsentRecord", b =>
                 {
                     b.HasOne("nlwc.ems.Core.Models.Person", null)
@@ -3511,6 +3821,47 @@ namespace nlwc.ems.Data.EFCore.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_consent_records_registrations_registration_id");
+                });
+
+            modelBuilder.Entity("nlwc.ems.Core.Models.DayAttendance", b =>
+                {
+                    b.HasOne("nlwc.ems.Core.Models.Person", null)
+                        .WithMany()
+                        .HasForeignKey("CheckedInBy")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_day_attendances_people_checked_in_by");
+
+                    b.HasOne("nlwc.ems.Core.Models.Person", null)
+                        .WithMany()
+                        .HasForeignKey("CheckedOutBy")
+                        .HasConstraintName("fk_day_attendances_people_checked_out_by");
+
+                    b.HasOne("nlwc.ems.Core.Models.EventEdition", null)
+                        .WithMany()
+                        .HasForeignKey("EditionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_day_attendances_event_editions_edition_id");
+
+                    b.HasOne("nlwc.ems.Core.Models.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_day_attendances_people_person_id");
+
+                    b.HasOne("nlwc.ems.Core.Models.Registration", null)
+                        .WithMany()
+                        .HasForeignKey("RegistrationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_day_attendances_registrations_registration_id");
+
+                    b.HasOne("nlwc.ems.Core.Models.Person", null)
+                        .WithMany()
+                        .HasForeignKey("ReleaseApprovedBy")
+                        .HasConstraintName("fk_day_attendances_people_release_approved_by");
                 });
 
             modelBuilder.Entity("nlwc.ems.Core.Models.Device", b =>

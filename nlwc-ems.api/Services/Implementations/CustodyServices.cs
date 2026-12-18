@@ -1,0 +1,412 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using nlwc.ems.Core.Models;
+using nlwc.ems.Dtos;
+using nlwc.ems.Services.Messaging;
+using nlwc.ems.Services.Options;
+
+namespace nlwc.ems.Services.Implementations;
+
+/// <summary>The rules of child check-in, kept free of storage so they can be read and tested on their own.</summary>
+public static class CustodyRules
+{
+    /// <summary>Children up to this age (on the edition's reference date) are checked in and out. Older people are not.</summary>
+    public const int MaxAge = 16;
+
+    /// <summary>When walk-in children are due to be collected if the edition sets no pick-up window (NLWC's announced 4–6pm).</summary>
+    public static readonly TimeOnly DefaultPickupEnd = new(18, 0);
+
+    public static DateTime LocalNow(EventEdition edition, DateTime utcNow) => TimeZoneInfo.ConvertTimeFromUtc(utcNow, Zone(edition));
+
+    public static DateTime ToLocal(EventEdition edition, DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Zone(edition));
+
+    private static TimeZoneInfo Zone(EventEdition edition)
+    {
+        try { return TimeZoneInfo.FindSystemTimeZoneById(edition.Timezone); }
+        catch (TimeZoneNotFoundException) { return TimeZoneInfo.CreateCustomTimeZone("WAT", TimeSpan.FromHours(1), "WAT", "WAT"); }
+    }
+
+    /// <summary>Why a child on the roster cannot be checked in, or null. A walk-in registration must be confirmed; a camp request
+    /// must have been approved.</summary>
+    public static string? Blocked(CustodyRosterRow row) => row.ParticipationMode switch
+    {
+        ParticipationMode.Camp when row.CampDecision != CampDecisionKind.Approved =>
+            row.CampDecision switch
+            {
+                CampDecisionKind.Waitlisted => "On the camp waitlist. Send the family to the desk.",
+                CampDecisionKind.Declined => "Camp place declined. Send the family to the desk.",
+                _ => "Camp request not reviewed yet. Send the family to the desk."
+            },
+        ParticipationMode.Day when row.State is not (RegistrationState.Confirmed or RegistrationState.Completed) =>
+            "Registration is not confirmed. Send the family to the desk.",
+        _ => null
+    };
+
+    /// <summary>A walk-in child still checked in after the pick-up window of their day (or on a past day) is a late pick-up.
+    /// Campers are never late: they are meant to stay.</summary>
+    public static CustodyStatus Status(CustodyRosterRow row, DateOnly day, DateTime localNow, TimeOnly? pickupEnd)
+    {
+        if (row.CheckedInAt is null) return CustodyStatus.NotArrived;
+        if (row.CheckedOutAt is not null) return CustodyStatus.CheckedOut;
+        if (row.ParticipationMode == ParticipationMode.Day)
+        {
+            var today = DateOnly.FromDateTime(localNow);
+            if (day < today || (day == today && TimeOnly.FromDateTime(localNow) > (pickupEnd ?? DefaultPickupEnd))) return CustodyStatus.LatePickup;
+        }
+        return CustodyStatus.CheckedIn;
+    }
+}
+
+public class CustodyService(IUnitOfWork unitOfWork, ICustodyDao custodyDao, IRegistrationDao registrationDao, IEditionDao editionDao,
+    IPersonDao personDao, IAccountDao accountDao, IVerifiedContactDao contactDao, IGuardianAuthorizationDao guardianDao,
+    IEmergencyContactDao emergencyContactDao, IAuthorizedCollectorDao collectorDao, IAccessLogDao accessLogDao, IFieldEncryptor encryptor,
+    IAuditEventPublisher auditPublisher, IEmailService email, IOptions<MailgunOptions> mailOptions, TimeProvider clock,
+    ILogger<CustodyService> logger) : ICustodyService
+{
+    public async Task<Guid> GetEditionIdAsync(Guid registrationId)
+        => (await registrationDao.RetrieveByIdAsync(registrationId) ?? throw new NotFoundException("Not found.")).EditionId;
+
+    public async Task<CheckinRosterDto> GetRosterAsync(Guid editionId, DateOnly? day, string? text)
+    {
+        var edition = await EnabledEditionAsync(editionId);
+        var localNow = CustodyRules.LocalNow(edition, clock.GetUtcNow().UtcDateTime);
+        var today = DateOnly.FromDateTime(localNow);
+        var on = day ?? today;
+        var rows = await custodyDao.RetrieveRosterAsync(edition.Id, on, CustodyRules.MaxAge, text);
+        return new CheckinRosterDto
+        {
+            Day = on, Today = today, IsEventDay = IsEventDay(edition, on), Days = edition.Days.Select(d => d.Day).OrderBy(d => d).ToList(),
+            Rows = rows.Select(r => ToRow(r, on, localNow, edition)).ToList()
+        };
+    }
+
+    public async Task<CheckinChildDto> GetChildAsync(Guid actorAccountId, Guid registrationId, DateOnly? day)
+    {
+        var (edition, row, localNow) = await LoadAsync(registrationId, day);
+        var on = day ?? DateOnly.FromDateTime(localNow);
+
+        // The collector list carries phone numbers: logged before it leaves.
+        await accessLogDao.InsertAsync(new AccessLog
+        {
+            Id = Guid.NewGuid(), ActorAccountId = actorAccountId, Resource = "collectors", SubjectPersonId = row.PersonId, EditionId = edition.Id,
+            Reason = "Child check-in"
+        });
+
+        CustodyRecord? record = row.ParticipationMode == ParticipationMode.Camp
+            ? await custodyDao.RetrieveStayAsync(registrationId)
+            : await custodyDao.RetrieveDayAsync(registrationId, on);
+        return new CheckinChildDto
+        {
+            Child = ToRow(row, on, localNow, edition), Day = on,
+            BroughtBy = record?.BroughtBy, CollectorRelationship = record?.CollectorRelationship, CollectorSource = record?.CollectorSource,
+            ReleaseReason = record?.ReleaseReason,
+            CheckedInByName = record is null ? null : await NameOfAsync(record.CheckedInBy),
+            CheckedOutByName = record?.CheckedOutBy is { } outBy ? await NameOfAsync(outBy) : null,
+            Collectors = await AllowedCollectorsAsync(row.PersonId, on, withPhones: true)
+        };
+    }
+
+    public async Task<CustodyActionResultDto> CheckInAsync(Guid staffPersonId, Guid registrationId, CheckInRequest request)
+    {
+        var (edition, row, localNow) = await LoadAsync(registrationId, null);
+        var today = DateOnly.FromDateTime(localNow);
+        var name = FullName(row);
+        if (CustodyRules.Blocked(row) is { } blocked) throw new AppException($"{name} cannot be checked in. {blocked}", isConflict: true, code: "not_checkable");
+        if (!IsEventDay(edition, today))
+            throw new AppException($"Today is not an event day for {edition.Name}.", isConflict: true, code: "not_event_day");
+
+        var camp = row.ParticipationMode == ParticipationMode.Camp;
+        var broughtBy = string.IsNullOrWhiteSpace(request.BroughtBy) ? null : request.BroughtBy.Trim();
+        var now = clock.GetUtcNow().UtcDateTime;
+
+        await unitOfWork.RunAsync(async () =>
+        {
+            bool inserted;
+            if (camp)
+                inserted = await custodyDao.TryInsertStayAsync(new CampStay
+                {
+                    Id = Guid.NewGuid(), EditionId = edition.Id, RegistrationId = registrationId, PersonId = row.PersonId, CheckedInAt = now, CheckedInBy = staffPersonId, BroughtBy = broughtBy
+                });
+            else
+                inserted = await custodyDao.TryInsertDayAsync(new DayAttendance
+                {
+                    Id = Guid.NewGuid(), EditionId = edition.Id, RegistrationId = registrationId, PersonId = row.PersonId, Day = today,
+                    CheckedInAt = now, CheckedInBy = staffPersonId, BroughtBy = broughtBy
+                });
+            if (!inserted)
+            {
+                if (row.CheckedOutAt is not null || (camp ? (await custodyDao.RetrieveStayAsync(registrationId))?.CheckedOutAt : (await custodyDao.RetrieveDayAsync(registrationId, today))?.CheckedOutAt) is not null)
+                    throw new AppException(camp ? $"{name} has already left camp. A supervisor can undo the departure."
+                        : $"{name} was already checked out today. A supervisor can undo the checkout.", isConflict: true, code: "already_checked_out");
+                throw new AppException(camp ? $"{name} has already arrived at camp." : $"{name} is already checked in today.", isConflict: true, code: "already_checked_in");
+            }
+            await auditPublisher.PublishAsync(new EntityAuditEvent
+            {
+                EntityType = camp ? nameof(CampStay) : nameof(DayAttendance), RecordId = registrationId.ToString(), DisplayName = $"{name} ({row.Reference})",
+                Action = camp ? "custody.camp_arrival" : "custody.day_checkin", EditionId = edition.Id,
+                Detail = new { day = camp ? (DateOnly?)null : today, staffPersonId, broughtBy }
+            });
+            return true;
+        });
+
+        var after = await ReloadAsync(edition, registrationId, today);
+        var message = await NotifyAsync(edition, after, camp ? CustodyEmailKind.ArrivedAtCamp : CustodyEmailKind.CheckedIn, now, broughtBy, null, null);
+        return new CustodyActionResultDto { Child = ToRow(after, today, CustodyRules.LocalNow(edition, clock.GetUtcNow().UtcDateTime), edition), EmailMessage = message };
+    }
+
+    public async Task<CustodyActionResultDto> CheckOutAsync(Guid staffPersonId, Guid registrationId, CheckOutRequest request, bool canReleaseUnlisted)
+    {
+        var (edition, row, localNow) = await LoadAsync(registrationId, null);
+        var today = DateOnly.FromDateTime(localNow);
+        var name = FullName(row);
+        var camp = row.ParticipationMode == ParticipationMode.Camp;
+        var day = camp ? today : request.Day ?? today;
+        if (day > today) throw new ValidationException(["A child cannot be checked out for a day that has not come yet."], "future_day");
+
+        CustodyRecord? record = camp ? await custodyDao.RetrieveStayAsync(registrationId) : await custodyDao.RetrieveDayAsync(registrationId, day);
+        if (record is null)
+            throw new AppException(camp ? $"{name} has not arrived at camp." : $"{name} is not checked in {(day == today ? "today" : "that day")}.", isConflict: true, code: "not_checked_in");
+        if (record.CheckedOutAt is not null)
+            throw new AppException(camp ? $"{name} has already left camp." : $"{name} is already checked out.", isConflict: true, code: "already_checked_out");
+        if (!request.IdentityVerified)
+            throw new ValidationException(["Check the adult's identity before releasing the child."], "identity_not_verified");
+
+        string collectorName, relationship;
+        Guid? sourceId = null, approvedBy = null;
+        string? reason = null;
+        var source = request.Source!.Value;
+        if (source == CollectorSource.Unlisted)
+        {
+            if (!canReleaseUnlisted)
+                throw new AppException($"That adult is not on {row.GivenName}'s list. Only a supervisor can release a child to them.", isConflict: true, code: "supervisor_required");
+            if (string.IsNullOrWhiteSpace(request.UnlistedName) || string.IsNullOrWhiteSpace(request.UnlistedRelationship) || string.IsNullOrWhiteSpace(request.Reason))
+                throw new ValidationException(["Enter the adult's name, their relationship to the child, and why they may take the child."], "unlisted_details_required");
+            collectorName = request.UnlistedName.Trim();
+            relationship = request.UnlistedRelationship.Trim();
+            reason = request.Reason.Trim();
+            approvedBy = staffPersonId;
+        }
+        else
+        {
+            var allowed = (await AllowedCollectorsAsync(row.PersonId, day, withPhones: false))
+                .FirstOrDefault(c => c.Source == source && c.Id == request.SourceId)
+                ?? throw new AppException($"That adult is not on {row.GivenName}'s list for this day. A supervisor must release the child.", isConflict: true, code: "collector_not_allowed");
+            collectorName = allowed.Name;
+            relationship = allowed.Relationship;
+            sourceId = allowed.Id;
+        }
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        record.CheckedOutAt = now;
+        record.CheckedOutBy = staffPersonId;
+        record.CollectorSource = source;
+        record.CollectorSourceId = sourceId;
+        record.CollectorName = collectorName;
+        record.CollectorRelationship = relationship;
+        record.IdentityVerified = true;
+        record.ReleaseApprovedBy = approvedBy;
+        record.ReleaseReason = reason;
+
+        await unitOfWork.RunAsync(async () =>
+        {
+            var done = camp ? await custodyDao.TryCheckOutAsync((CampStay)record) : await custodyDao.TryCheckOutAsync((DayAttendance)record);
+            if (!done) throw new AppException(camp ? $"{name} has already left camp." : $"{name} is already checked out.", isConflict: true, code: "already_checked_out");
+            await auditPublisher.PublishAsync(new EntityAuditEvent
+            {
+                EntityType = camp ? nameof(CampStay) : nameof(DayAttendance), RecordId = registrationId.ToString(), DisplayName = $"{name} ({row.Reference})",
+                Action = camp ? "custody.camp_departure" : "custody.day_checkout", EditionId = edition.Id, Reason = reason,
+                Detail = new
+                {
+                    day = camp ? (DateOnly?)null : day, staffPersonId, collectorSource = source.ToString(), collectorSourceId = sourceId, collectorName,
+                    collectorRelationship = relationship, identityVerified = true, releaseApprovedBy = approvedBy
+                }
+            });
+            return true;
+        });
+
+        var after = await ReloadAsync(edition, registrationId, day);
+        var message = await NotifyAsync(edition, after, camp ? CustodyEmailKind.LeftCamp : CustodyEmailKind.CheckedOut, now, null, collectorName, relationship);
+        return new CustodyActionResultDto { Child = ToRow(after, day, CustodyRules.LocalNow(edition, clock.GetUtcNow().UtcDateTime), edition), EmailMessage = message };
+    }
+
+    public async Task<CheckinRowDto> ReverseAsync(Guid staffPersonId, Guid registrationId, ReverseCustodyRequest request)
+    {
+        var (edition, row, localNow) = await LoadAsync(registrationId, null);
+        var today = DateOnly.FromDateTime(localNow);
+        var camp = row.ParticipationMode == ParticipationMode.Camp;
+        var day = camp ? today : request.Day ?? today;
+        var name = FullName(row);
+        CustodyRecord record = (camp ? await custodyDao.RetrieveStayAsync(registrationId) : (CustodyRecord?)await custodyDao.RetrieveDayAsync(registrationId, day))
+            ?? throw new AppException($"{name} has nothing to undo{(camp ? "" : " for that day")}.", isConflict: true, code: "nothing_to_reverse");
+        var undoingCheckout = record.CheckedOutAt is not null;
+
+        await unitOfWork.RunAsync(async () =>
+        {
+            var done = (camp, undoingCheckout) switch
+            {
+                (true, true) => await custodyDao.TryUndoCheckOutAsync<CampStay>(record.Id),
+                (true, false) => await custodyDao.TryDeleteOpenAsync<CampStay>(record.Id),
+                (false, true) => await custodyDao.TryUndoCheckOutAsync<DayAttendance>(record.Id),
+                (false, false) => await custodyDao.TryDeleteOpenAsync<DayAttendance>(record.Id)
+            };
+            if (!done) throw new AppException($"{name}'s record changed while you were looking. Check it again.", isConflict: true, code: "record_changed");
+            await auditPublisher.PublishAsync(new EntityAuditEvent
+            {
+                EntityType = camp ? nameof(CampStay) : nameof(DayAttendance), RecordId = registrationId.ToString(), DisplayName = $"{name} ({row.Reference})",
+                Action = (camp, undoingCheckout) switch
+                {
+                    (true, true) => "custody.camp_departure_reversed",
+                    (true, false) => "custody.camp_arrival_reversed",
+                    (false, true) => "custody.day_checkout_reversed",
+                    _ => "custody.day_checkin_reversed"
+                },
+                EditionId = edition.Id, Reason = request.Reason.Trim(),
+                // What was removed, so the trail keeps it.
+                Detail = new
+                {
+                    day = camp ? (DateOnly?)null : day, staffPersonId,
+                    removed = new
+                    {
+                        record.CheckedInAt, record.CheckedInBy, record.BroughtBy, record.CheckedOutAt, record.CheckedOutBy,
+                        collectorSource = record.CollectorSource?.ToString(), record.CollectorSourceId, record.CollectorName, record.CollectorRelationship,
+                        record.ReleaseApprovedBy, record.ReleaseReason
+                    }
+                }
+            });
+            return true;
+        });
+
+        return ToRow(await ReloadAsync(edition, registrationId, day), day, CustodyRules.LocalNow(edition, clock.GetUtcNow().UtcDateTime), edition);
+    }
+
+    public async Task<CheckinSummaryDto> GetSummaryAsync(Guid editionId, DateOnly? day)
+    {
+        var roster = await GetRosterAsync(editionId, day, null);
+        var walkIn = roster.Rows.Where(r => r.ParticipationMode == ParticipationMode.Day && r.Blocked is null).ToList();
+        var campers = roster.Rows.Where(r => r.ParticipationMode == ParticipationMode.Camp && r.Blocked is null).ToList();
+        return new CheckinSummaryDto
+        {
+            Day = roster.Day, Today = roster.Today,
+            WalkIn = new WalkInCounts
+            {
+                Expected = walkIn.Count,
+                NotArrived = walkIn.Count(r => r.Status == CustodyStatus.NotArrived),
+                OnSite = walkIn.Count(r => r.Status is CustodyStatus.CheckedIn or CustodyStatus.LatePickup),
+                CheckedOut = walkIn.Count(r => r.Status == CustodyStatus.CheckedOut),
+                LatePickup = walkIn.Count(r => r.Status == CustodyStatus.LatePickup)
+            },
+            Camp = new CampCounts
+            {
+                Expected = campers.Count,
+                NotArrived = campers.Count(r => r.Status == CustodyStatus.NotArrived),
+                OnSite = campers.Count(r => r.Status == CustodyStatus.CheckedIn),
+                Departed = campers.Count(r => r.Status == CustodyStatus.CheckedOut)
+            },
+            OnSite = walkIn.Concat(campers).Where(r => r.Status is CustodyStatus.CheckedIn or CustodyStatus.LatePickup)
+                .OrderBy(r => r.Status == CustodyStatus.LatePickup ? 0 : 1).ThenBy(r => r.ParticipationMode).ThenBy(r => r.Name).ToList()
+        };
+    }
+
+    // ---- helpers ----
+
+    private async Task<EventEdition> EnabledEditionAsync(Guid editionId)
+    {
+        var edition = await editionDao.RetrieveByIdAsync(editionId) ?? throw new NotFoundException("Edition not found.");
+        if (!await editionDao.IsCapabilityEnabledAsync(edition.Id, Capability.DailyCheckin))
+            throw new AppException("Child check-in is off for this edition. Turn on daily child check-in/out in the edition's settings.", isConflict: true, code: "checkin_off");
+        return edition;
+    }
+
+    /// <summary>The child's edition (check-in turned on) and roster row. A person who is not a walk-in or camping child of the
+    /// edition is not on the roster, and is refused.</summary>
+    private async Task<(EventEdition Edition, CustodyRosterRow Row, DateTime LocalNow)> LoadAsync(Guid registrationId, DateOnly? day)
+    {
+        var registration = await registrationDao.RetrieveByIdAsync(registrationId) ?? throw new NotFoundException("Not found.");
+        var edition = await EnabledEditionAsync(registration.EditionId);
+        var localNow = CustodyRules.LocalNow(edition, clock.GetUtcNow().UtcDateTime);
+        var row = (await custodyDao.RetrieveRosterAsync(edition.Id, day ?? DateOnly.FromDateTime(localNow), CustodyRules.MaxAge, null, registrationId)).FirstOrDefault()
+            ?? throw new AppException($"Only walk-in and camping children aged {CustodyRules.MaxAge} or under, with a live registration, are checked in and out.",
+                isConflict: true, code: "not_on_roster");
+        return (edition, row, localNow);
+    }
+
+    private async Task<CustodyRosterRow> ReloadAsync(EventEdition edition, Guid registrationId, DateOnly day)
+        => (await custodyDao.RetrieveRosterAsync(edition.Id, day, CustodyRules.MaxAge, null, registrationId)).Single();
+
+    private static bool IsEventDay(EventEdition edition, DateOnly day) => edition.Days.Any(d => d.Day == day);
+
+    private static string FullName(CustodyRosterRow row) => $"{row.GivenName} {row.FamilyName}".Trim();
+
+    private static CheckinRowDto ToRow(CustodyRosterRow r, DateOnly day, DateTime localNow, EventEdition edition) => new()
+    {
+        RegistrationId = r.RegistrationId, Reference = r.Reference, PersonId = r.PersonId, Name = FullName(r), Age = r.AgeOnReferenceDate,
+        ParticipationMode = r.ParticipationMode, Status = CustodyRules.Status(r, day, localNow, edition.PickupWindowEnd),
+        CheckedInAt = r.CheckedInAt, CheckedOutAt = r.CheckedOutAt, CollectedBy = r.CollectorName, HasHealthFlags = r.HasHealthFlags,
+        Blocked = CustodyRules.Blocked(r)
+    };
+
+    private async Task<string?> NameOfAsync(Guid personId)
+        => await personDao.RetrieveByIdAsync(personId) is { } p ? $"{p.GivenName} {p.FamilyName}".Trim() : null;
+
+    /// <summary>Who may collect the child on <paramref name="day"/>: their guardians, the pick-up persons each guardian's family
+    /// named (the portal's "Pick-up persons"), and any collector named for the child who is valid that day.</summary>
+    private async Task<List<AllowedCollectorDto>> AllowedCollectorsAsync(Guid childPersonId, DateOnly day, bool withPhones)
+    {
+        var list = new List<AllowedCollectorDto>();
+        var guardians = await guardianDao.RetrieveGuardiansAsync(childPersonId);
+        foreach (var g in guardians)
+            list.Add(new() { Source = CollectorSource.Guardian, Id = g.PersonId, Name = $"{g.GivenName} {g.FamilyName}".Trim(), Relationship = Relationship(g.Relationship) });
+        foreach (var g in guardians)
+            foreach (var c in await emergencyContactDao.RetrieveForFamilyAsync(g.PersonId))
+                list.Add(new()
+                {
+                    Source = CollectorSource.PickupPerson, Id = c.Id, Name = c.FullName, Relationship = c.Relationship,
+                    Phone = withPhones ? encryptor.DecryptString(c.PhoneEncrypted) : null
+                });
+        foreach (var c in await collectorDao.RetrieveForChildAsync(childPersonId))
+            if (c.ValidDays is null || c.ValidDays.Count == 0 || c.ValidDays.Contains(day))
+                list.Add(new()
+                {
+                    Source = CollectorSource.Collector, Id = c.Id, Name = c.FullName, Relationship = c.Relationship,
+                    Phone = withPhones ? encryptor.DecryptString(c.PhoneEncrypted) : null
+                });
+        return list;
+    }
+
+    private static string Relationship(string declared) => declared switch
+    {
+        nameof(GuardianRelationship.LegalGuardian) => "Legal guardian",
+        nameof(GuardianRelationship.OtherRelative) => "Relative",
+        "" => "Guardian",
+        _ => declared
+    };
+
+    /// <summary>Emails each guardian who has an address, after the change is saved. A failed email never undoes a check-in or
+    /// checkout; the officer is told what happened.</summary>
+    private async Task<string> NotifyAsync(EventEdition edition, CustodyRosterRow child, CustodyEmailKind kind, DateTime utc,
+        string? broughtBy, string? collectorName, string? collectorRelationship)
+    {
+        try
+        {
+            var sent = new List<string>();
+            var failed = 0;
+            foreach (var g in await guardianDao.RetrieveGuardiansAsync(child.PersonId))
+            {
+                var address = (await accountDao.RetrieveByPersonIdAsync(g.PersonId))?.Email ?? (await contactDao.RetrieveEmailAsync(g.PersonId))?.Value;
+                if (address is null || sent.Contains(address, StringComparer.OrdinalIgnoreCase)) continue;
+                var model = new CustodyEmailModel(kind, g.GivenName, child.GivenName, FullName(child), child.Reference, edition.Name, edition.Venue?.Name,
+                    CustodyRules.ToLocal(edition, utc), broughtBy, collectorName, collectorRelationship);
+                if (await email.SendEmailAsync(new Mailer(address, g.GivenName), null, CustodyEmail.Subject(model), CustodyEmail.Render(model, mailOptions.Value.WebBaseUrl)))
+                    sent.Add(address);
+                else failed++;
+            }
+            if (sent.Count > 0) return $"The parent was emailed at {string.Join(", ", sent)}." + (failed > 0 ? " One email could not be sent." : "");
+            return failed > 0 ? "The email to the parent could not be sent." : "The parent has no email address on file, so no email was sent.";
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The custody email for registration {Registration} could not be sent.", child.Reference);
+            return "The email to the parent could not be sent.";
+        }
+    }
+}

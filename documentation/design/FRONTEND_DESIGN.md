@@ -5,7 +5,7 @@
 - [admin/index.html](admin/index.html): admin console, 12 screens, switchable by role
 - Shared: [tokens.css](tokens.css), [components.css](components.css), and the rules in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 
-The check-in PWA is the third client, in its own repo `nlwc-ems-checkin` (ADR-0004). Its screens are in the design system page (`index.html`, "Check-in device"). Six modes: Entry, Check-in, Check-out, Camp, Session, Handover.
+The check-in PWA is the third client, in its own repo `nlwc-ems-checkin` (ADR-0004). **For now check-in is done in the admin console at `/checkin` instead (ADR-0011); the PWA is parked.** Its screens are in the design system page (`index.html`, "Check-in device"). Six modes: Entry, Check-in, Check-out, Camp, Session, Handover.
 
 > **Updated 31 Oct 2026** to match the prototype and the engineering decisions: email + password and Google sign-in (no OTP, ADR-0003), Bootcamp 2026 is free (no payment step), camp is ages 10–16 only. Phase 2 screens (Singlz, payments, accommodation, pairing) are designed but not in the 21 Dec build (ADR-0007).
 
@@ -79,7 +79,7 @@ The ~10% that is deliberately different comes straight from the gap analysis:
 | Audit log | Append-only, filters for pricing, custody, sensitive access, money | Super, Finance | SEC-02 |
 
 ## 3. Not yet designed (next)
-*Needed for the 21 Dec build:* phone-free "I don't have an email" path is **out** (staff enter these people in admin); account menu / post-login header state; "Add dependant" and "Add collector" modals; empty/error/loading states; printed fallback manifest. *Cut by ADR-0007:* Registration desk, camp review queue UI, campaigns, extended reports.
+*Needed for the 21 Dec build:* phone-free "I don't have an email" path is **out** (staff enter these people in admin); account menu / post-login header state; "Add dependant" and "Add collector" modals; empty/error/loading states; printed fallback manifest. *Cut by ADR-0007:* camp review queue UI, campaigns, extended reports. The Registration desk was brought back by ADR-0010 (admin `/desk`).
 
 *Original list:*
 Communications (templates + delivery log), Reports and manifests (occupancy by unit/day, camper PDF), Studio/forum rosters, Forms & rules editor, Registration desk (assisted/on-site), Admin mobile layout, Portal "Add dependant" and "Add collector" modals, empty/error/loading states per screen, print templates for receipts and passes. I'd do the Registration desk and Reports next since both are operational on event day.

@@ -59,6 +59,10 @@ public class EmsDbContext(DbContextOptions<EmsDbContext> options) : DbContext(op
     public DbSet<ConsentRecord> ConsentRecords => Set<ConsentRecord>();
     public DbSet<HealthDisclosure> HealthDisclosures => Set<HealthDisclosure>();
 
+    // Attendance and custody
+    public DbSet<DayAttendance> DayAttendances => Set<DayAttendance>();
+    public DbSet<CampStay> CampStays => Set<CampStay>();
+
     /// <summary>MySQL stores a DATETIME with no zone and hands it back as <see cref="DateTimeKind.Unspecified"/>, which
     /// <c>ToUniversalTime()</c> would treat as local time (breaking the audit hash). Every instant in this app is UTC,
     /// so every DateTime is read back as UTC.</summary>

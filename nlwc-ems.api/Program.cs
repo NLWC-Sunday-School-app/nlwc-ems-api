@@ -49,6 +49,7 @@ builder.Services
     .AddImplementationsFromNamespace<EditionService>("nlwc.ems.Services.Implementations");
 // Registered after the scan so it replaces the placeholder ConsoleMailer.
 builder.Services.AddScoped<IMailer, EmailTemplateMailer>();
+builder.Services.AddSingleton(TimeProvider.System);
 
 // Cookie-session authentication; permissions arrive as claims, so RequirePermission and the base controllers read one thing.
 builder.Services.AddAuthentication(SessionAuthenticationHandler.SchemeName)

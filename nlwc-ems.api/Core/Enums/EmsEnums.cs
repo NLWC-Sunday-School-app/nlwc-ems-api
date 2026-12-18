@@ -52,3 +52,9 @@ public enum PriceState { Pending, Free, Amount }
 public enum CampDecisionKind { Approved, Waitlisted, Declined }
 
 public enum ConsentKind { Terms, GuardianAuthorization, MedicalEmergency, Media }
+
+/// <summary>Who an officer released a child to. <see cref="Unlisted"/> is an adult on no list, released only by a supervisor.</summary>
+public enum CollectorSource { Guardian, PickupPerson, Collector, Unlisted }
+
+/// <summary>A child's custody status for one day (walk-in) or for the stay (camper). For a camper, CheckedIn means on site.</summary>
+public enum CustodyStatus { NotArrived, CheckedIn, CheckedOut, LatePickup }

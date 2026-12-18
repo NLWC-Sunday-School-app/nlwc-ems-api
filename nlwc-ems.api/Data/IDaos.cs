@@ -203,6 +203,17 @@ public interface IGuardianAuthorizationDao : IBaseDao<GuardianAuthorization>
 
     /// <summary>The dependant, the guardian's authority over them and the relationship row, in one transaction.</summary>
     Task InsertDependantAsync(Person dependant, GuardianAuthorization authorization, PersonRelationship relationship);
+
+    /// <summary>The child's current guardians (authority not revoked), oldest first.</summary>
+    Task<List<GuardianRow>> RetrieveGuardiansAsync(Guid dependantPersonId);
+}
+
+public class GuardianRow
+{
+    public Guid PersonId { get; set; }
+    public string GivenName { get; set; } = string.Empty;
+    public string FamilyName { get; set; } = string.Empty;
+    public string Relationship { get; set; } = string.Empty;
 }
 
 public interface IAuthorizedCollectorDao : IBaseDao<AuthorizedCollector>
@@ -449,4 +460,49 @@ public interface ICampDecisionDao : IBaseDao<CampDecision>
 {
     /// <summary>Every live camp registration of the edition with its current decision (null while pending), oldest first.</summary>
     Task<List<CampQueueRow>> RetrieveQueueAsync(Guid editionId);
+}
+
+// ---- Attendance and custody ----
+/// <summary>A child on the check-in roster, with their custody record for the day (walk-in) or the stay (camper), if any.</summary>
+public class CustodyRosterRow
+{
+    public Guid RegistrationId { get; set; }
+    public string Reference { get; set; } = string.Empty;
+    public Guid PersonId { get; set; }
+    public string GivenName { get; set; } = string.Empty;
+    public string FamilyName { get; set; } = string.Empty;
+    public int? AgeOnReferenceDate { get; set; }
+    public ParticipationMode ParticipationMode { get; set; }
+    public RegistrationState State { get; set; }
+    public CampDecisionKind? CampDecision { get; set; }
+    public bool HasHealthFlags { get; set; }
+    public Guid? RecordId { get; set; }
+    public DateTime? CheckedInAt { get; set; }
+    public DateTime? CheckedOutAt { get; set; }
+    public string? CollectorName { get; set; }
+}
+
+public interface ICustodyDao : IBaseDao<DayAttendance>
+{
+    /// <summary>The edition's walk-in and camp registrations of children up to <paramref name="maxAge"/>, live ones only, with
+    /// each walk-in child's record for <paramref name="day"/> and each camper's stay. Text matches the child's name, the reference,
+    /// or the name of the adult who registered them. <paramref name="registrationId"/> narrows it to one child.</summary>
+    Task<List<CustodyRosterRow>> RetrieveRosterAsync(Guid editionId, DateOnly day, int maxAge, string? text, Guid? registrationId = null);
+
+    Task<DayAttendance?> RetrieveDayAsync(Guid registrationId, DateOnly day);
+    Task<CampStay?> RetrieveStayAsync(Guid registrationId);
+
+    /// <summary>False when the child already has a record for that day (or that stay): the database refuses the second one.</summary>
+    Task<bool> TryInsertDayAsync(DayAttendance record);
+    Task<bool> TryInsertStayAsync(CampStay record);
+
+    /// <summary>Writes the checkout fields only if the record is still open, in one statement. False when someone else checked the
+    /// child out first, so two officers can never both release the same child.</summary>
+    Task<bool> TryCheckOutAsync<T>(T record) where T : CustodyRecord;
+
+    /// <summary>Clears the checkout of a closed record. False when it was not checked out.</summary>
+    Task<bool> TryUndoCheckOutAsync<T>(Guid recordId) where T : CustodyRecord;
+
+    /// <summary>Deletes an open record (a check-in made by mistake). False when it is gone or already checked out.</summary>
+    Task<bool> TryDeleteOpenAsync<T>(Guid recordId) where T : CustodyRecord;
 }

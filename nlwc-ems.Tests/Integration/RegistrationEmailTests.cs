@@ -101,6 +101,33 @@ public sealed class RegistrationEmailTests(TestApp app)
         mails[1].Html.Should().Contain("Tobi and Dara").And.Contain("Tobi Egwu").And.Contain("Dara Egwu").And.Contain("What to bring to camp").And.Contain("Pending our team&#39;s review");
     }
 
+    [Fact]
+    public async Task Approving_a_camp_request_emails_the_parent_once_and_other_decisions_do_not()
+    {
+        var edition = await BootcampEdition();
+        var parent = await Guardian();
+        var dara = await SubmitChild(parent, edition, "Dara", "Camp", "2014-06-01");
+        var officer = await h.StaffWith("registration_officer");
+        string Decide() => $"/api/v1/admin/camp/{dara}/decision";
+        List<(string To, string Subject, string Html)> Approvals() => SentTo(parent.Email).Where(m => m.Subject.StartsWith("Camp place confirmed")).ToList();
+
+        (await h.Send(HttpMethod.Post, Decide(), officer.Headers, new { decision = "Waitlisted", reason = "Checking numbers" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        Approvals().Should().BeEmpty();
+
+        var approved = await h.Send(HttpMethod.Post, Decide(), officer.Headers, new { decision = "Approved", reason = "Fit to camp" });
+        approved.StatusCode.Should().Be(HttpStatusCode.OK, await approved.Content.ReadAsStringAsync());
+        (await Harness.Data(approved)).GetProperty("emailMessage").GetString().Should().Be($"Approval email sent to {parent.Email}.");
+        var mail = Approvals().Should().ContainSingle().Subject;
+        mail.Subject.Should().Be("Camp place confirmed: Dara is going to camp at Bible Bootcamp 2026");
+        mail.Html.Should().Contain("Dear Chioma").And.Contain("Dara Egwu").And.Contain("Faith Plaza, Bariga, Lagos")
+            .And.Contain("tell our medical team at check-in").And.Contain("cookers, laptops or iPads, phones, sharp objects and pets").And.NotContain("{{");
+
+        // Re-saving the approval does not email the family a second time.
+        var again = await h.Send(HttpMethod.Post, Decide(), officer.Headers, new { decision = "Approved", reason = "Re-confirmed" });
+        (await Harness.Data(again)).GetProperty("emailMessage").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
+        Approvals().Should().ContainSingle();
+    }
+
     /// <summary>Registers one child and completes every step, without submitting. Returns the registration id.</summary>
     private async Task<Guid> PrepareChild(Staff parent, Guid edition, string name, string mode = "Day", string dob = "2017-05-01")
     {

@@ -210,6 +210,12 @@ public class StaffDashboardDto
 }
 
 // ---- Staff: camp review ----
+/// <summary>What happened to the family's email after a decision; null when no email was due.</summary>
+public class CampDecisionResultDto
+{
+    public string? EmailMessage { get; set; }
+}
+
 public class CampQueueDto
 {
     /// <summary>Null until staff set the edition's camp capacity; approvals are refused until then.</summary>

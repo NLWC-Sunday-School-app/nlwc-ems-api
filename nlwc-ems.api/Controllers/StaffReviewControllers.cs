@@ -84,11 +84,11 @@ public class StaffCampController(ICampReviewService campService, IStaffRegistrat
     }
 
     [HttpPost("{registrationId:guid}/decision")]
-    public async Task<ActionResult<ApiResponse>> Decide(Guid registrationId, [FromBody] CampDecisionRequest request)
+    public async Task<ActionResult<ApiResponse<CampDecisionResultDto>>> Decide(Guid registrationId, [FromBody] CampDecisionRequest request)
     {
         var editionId = await registrationService.GetEditionIdAsync(registrationId);
         if (!User.HasPermissionWithMfa(EmsPermissions.Registrations.Edit, editionId)) return Denied(EmsPermissions.Registrations.Edit, editionId);
-        await campService.DecideAsync(User.GetPersonId(), registrationId, request.Decision!.Value, request.Reason);
-        return Ok(ApiResponse.Ok("Decision recorded."));
+        var emailMessage = await campService.DecideAsync(User.GetPersonId(), registrationId, request.Decision!.Value, request.Reason);
+        return Ok(ApiResponse<CampDecisionResultDto>.Ok(new CampDecisionResultDto { EmailMessage = emailMessage }, "Decision recorded."));
     }
 }

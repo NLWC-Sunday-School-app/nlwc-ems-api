@@ -228,6 +228,9 @@ public interface IRegistrationNotifier
 
     /// <summary>Sends the confirmation and says what happened. Unlike <see cref="NotifyRegisteredAsync"/> it reports failure to the caller.</summary>
     Task<ConfirmationSendResult> SendConfirmationAsync(Guid guardianPersonId, Guid registrationId);
+
+    /// <summary>Emails the parent or guardian that a camp request was approved. Never throws: a failed email must not undo the decision.</summary>
+    Task<ConfirmationSendResult> NotifyCampApprovedAsync(Guid registrationId);
 }
 
 public record ConfirmationSendResult(bool Sent, string Message);
@@ -261,8 +264,9 @@ public interface ICampReviewService : IBaseService<CampDecision>
 {
     Task<CampQueueDto> GetQueueAsync(Guid editionId, bool includeHealthFlags, int page, int max);
 
-    /// <summary>A human decision. Approval needs a camp capacity and room in it.</summary>
-    Task DecideAsync(Guid staffPersonId, Guid registrationId, CampDecisionKind decision, string reason);
+    /// <summary>A human decision. Approval needs a camp capacity and room in it. Returns what happened to the approval email,
+    /// or null when none was due (not an approval, or the request was already approved).</summary>
+    Task<string?> DecideAsync(Guid staffPersonId, Guid registrationId, CampDecisionKind decision, string reason);
 }
 
 /// <summary>Child check-in and check-out at the gate, from the admin console. Walk-in children are checked in and out every event

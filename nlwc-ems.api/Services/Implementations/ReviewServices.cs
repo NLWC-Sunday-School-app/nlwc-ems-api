@@ -91,7 +91,8 @@ public class StaffPeopleService(IStaffPeopleDao peopleDao, IPersonDao personDao,
     private async Task<Person> RequirePersonAsync(Guid id) => await personDao.RetrieveByIdAsync(id) ?? throw new NotFoundException("Person not found.");
 }
 
-public class CampReviewService(ICampDecisionDao decisionDao, IRegistrationDao registrationDao, IEditionDao editionDao, IAuditEventPublisher auditPublisher)
+public class CampReviewService(ICampDecisionDao decisionDao, IRegistrationDao registrationDao, IEditionDao editionDao, IAuditEventPublisher auditPublisher,
+    IRegistrationNotifier notifier)
     : BaseService<CampDecision>(decisionDao), ICampReviewService
 {
     public async Task<CampQueueDto> GetQueueAsync(Guid editionId, bool includeHealthFlags, int page, int max)
@@ -112,7 +113,7 @@ public class CampReviewService(ICampDecisionDao decisionDao, IRegistrationDao re
         };
     }
 
-    public async Task DecideAsync(Guid staffPersonId, Guid registrationId, CampDecisionKind decision, string reason)
+    public async Task<string?> DecideAsync(Guid staffPersonId, Guid registrationId, CampDecisionKind decision, string reason)
     {
         var registration = await registrationDao.RetrieveByIdAsync(registrationId) ?? throw new NotFoundException("Not found.");
         var queue = await decisionDao.RetrieveQueueAsync(registration.EditionId);
@@ -136,6 +137,10 @@ public class CampReviewService(ICampDecisionDao decisionDao, IRegistrationDao re
             EntityType = nameof(Registration), RecordId = registrationId.ToString(), DisplayName = row.Reference, Action = $"camp.{decision.ToString().ToLowerInvariant()}",
             Reason = reason.Trim(), EditionId = registration.EditionId
         });
+
+        // The family hears once, when the request first becomes an approval; re-saving an approval does not email again.
+        if (decision != CampDecisionKind.Approved || row.Decision == CampDecisionKind.Approved) return null;
+        return (await notifier.NotifyCampApprovedAsync(registrationId)).Message;
     }
 }
 
@@ -200,6 +205,36 @@ public class RegistrationNotifier(IRegistrationDao registrationDao, IPersonDao p
             children, options.Value.WebBaseUrl, pickupPersons);
         var sent = await email.SendEmailAsync(new Mailer(address, guardian.GivenName), null, RegistrationConfirmationEmail.Subject(edition.Name), html);
         return sent ? new(true, $"Confirmation email sent to {address}.") : new(false, "The email was not sent. Check that Mailgun is set up on the server (domain, API key, sender) and see the API log for the reason.");
+    }
+
+    public async Task<ConfirmationSendResult> NotifyCampApprovedAsync(Guid registrationId)
+    {
+        try
+        {
+            var d = await registrationDao.RetrieveStaffDetailAsync(registrationId);
+            if (d is null) return new(false, "Registration not found.");
+            var guardianId = d.Actors.FirstOrDefault(a => a.PersonId != d.Registration.PersonId && a.Role is RegistrationRole.Guardian or RegistrationRole.Registrant)?.PersonId;
+            if (guardianId is not { } gid) return new(false, "No approval email was sent: this registration has no parent or guardian on file.");
+
+            var address = (await accountDao.RetrieveByPersonIdAsync(gid))?.Email ?? (await verifiedContactDao.RetrieveEmailAsync(gid))?.Value;
+            var guardian = await personDao.RetrieveByIdAsync(gid);
+            var edition = await editionDao.RetrieveByIdAsync(d.Registration.EditionId);
+            if (address is null || guardian is null || edition is null) return new(false, "No approval email was sent: the parent or guardian has no email address.");
+
+            var venue = edition.Venue;
+            var html = CampApprovedEmail.Render(guardian.GivenName,
+                new CampApprovedChild(d.Person.GivenName, $"{d.Person.GivenName} {d.Person.FamilyName}", d.Registration.AgeOnReferenceDate, d.Registration.Reference),
+                new ConfirmationEdition(edition.Name, edition.StartsOn, edition.EndsOn, venue?.Name, venue?.Address, edition.PickupWindowStart, edition.PickupWindowEnd),
+                options.Value.WebBaseUrl);
+            var sent = await email.SendEmailAsync(new Mailer(address, guardian.GivenName), null, CampApprovedEmail.Subject(d.Person.GivenName, edition.Name), html);
+            return sent ? new(true, $"Approval email sent to {address}.")
+                : new(false, "The approval email was not sent. Check that Mailgun is set up on the server (domain, API key, sender) and see the API log for the reason.");
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The camp approval email for {Registration} could not be sent.", registrationId);
+            return new(false, "The approval email could not be sent. See the API log for the reason.");
+        }
     }
 
     private static (string Label, bool Pending) Status(Registration r, CampQueueRow? camp)

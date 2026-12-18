@@ -184,6 +184,26 @@ public sealed class StaffReviewTests(TestApp app)
     }
 
     [Fact]
+    public async Task The_camp_queue_is_paged_and_counts_approvals_across_every_page()
+    {
+        var (edition, _, a, b) = await CampEdition(capacity: 10, kids: 3);
+        var officer = await h.StaffWith("registration_officer");
+        (await h.Send(HttpMethod.Post, $"/api/v1/admin/camp/{a}/decision", officer.Headers, new { decision = "Approved", reason = "Fit to camp" })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var first = await Harness.Data(await h.Send(HttpMethod.Get, $"/api/v1/admin/camp?editionId={edition}&page=0&max=2", officer.Headers));
+        first.GetProperty("count").GetInt32().Should().Be(3);
+        first.GetProperty("page").GetInt32().Should().Be(0);
+        first.GetProperty("max").GetInt32().Should().Be(2);
+        first.GetProperty("approved").GetInt32().Should().Be(1);
+        first.GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("registrationId").GetGuid()).Should().Equal(a, b);
+
+        var second = await Harness.Data(await h.Send(HttpMethod.Get, $"/api/v1/admin/camp?editionId={edition}&page=1&max=2", officer.Headers));
+        second.GetProperty("rows").GetArrayLength().Should().Be(1);
+        second.GetProperty("approved").GetInt32().Should().Be(1);
+        second.GetProperty("rows")[0].GetProperty("registrationId").GetGuid().Should().NotBe(a).And.NotBe(b);
+    }
+
+    [Fact]
     public async Task Approval_needs_capacity_and_room_but_waitlisting_does_not()
     {
         var (edition, _, a, b) = await CampEdition(capacity: null);

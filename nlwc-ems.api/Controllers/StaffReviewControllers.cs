@@ -70,14 +70,17 @@ public class StaffPeopleController(IStaffPeopleService peopleService) : Controll
 [Route("api/v1/admin/camp")]
 public class StaffCampController(ICampReviewService campService, IStaffRegistrationService registrationService) : ControllerBase
 {
+    private const int MaxPageSize = 100;
+
     private ObjectResult Denied(string code, Guid editionId)
         => StatusCode(StatusCodes.Status403Forbidden, ApiResponse.Fail("You do not have permission to do this.", User.DenialCode([code], editionId)));
 
     [HttpGet]
-    public async Task<ActionResult<ApiResponse<CampQueueDto>>> Queue([FromQuery] Guid editionId)
+    public async Task<ActionResult<ApiResponse<CampQueueDto>>> Queue([FromQuery] Guid editionId, [FromQuery] int page = 0, [FromQuery] int max = 25)
     {
         if (!User.HasPermissionWithMfa(EmsPermissions.Registrations.View, editionId)) return Denied(EmsPermissions.Registrations.View, editionId);
-        return Ok(ApiResponse<CampQueueDto>.Ok(await campService.GetQueueAsync(editionId, User.HasPermissionWithMfa(EmsPermissions.Health.Flags, editionId))));
+        return Ok(ApiResponse<CampQueueDto>.Ok(await campService.GetQueueAsync(editionId, User.HasPermissionWithMfa(EmsPermissions.Health.Flags, editionId),
+            Math.Max(page, 0), Math.Clamp(max, 1, MaxPageSize))));
     }
 
     [HttpPost("{registrationId:guid}/decision")]

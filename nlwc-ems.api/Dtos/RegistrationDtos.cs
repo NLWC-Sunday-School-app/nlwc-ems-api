@@ -212,6 +212,10 @@ public class CampQueueDto
     /// <summary>Null until staff set the edition's camp capacity; approvals are refused until then.</summary>
     public int? Capacity { get; set; }
     public int Approved { get; set; }
+    public int Page { get; set; }
+    public int Max { get; set; }
+    /// <summary>Rows in the whole queue, across every page.</summary>
+    public int Count { get; set; }
     public List<CampQueueItemDto> Rows { get; set; } = [];
 }
 

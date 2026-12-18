@@ -94,14 +94,14 @@ public class StaffPeopleService(IStaffPeopleDao peopleDao, IPersonDao personDao,
 public class CampReviewService(ICampDecisionDao decisionDao, IRegistrationDao registrationDao, IEditionDao editionDao, IAuditEventPublisher auditPublisher)
     : BaseService<CampDecision>(decisionDao), ICampReviewService
 {
-    public async Task<CampQueueDto> GetQueueAsync(Guid editionId, bool includeHealthFlags)
+    public async Task<CampQueueDto> GetQueueAsync(Guid editionId, bool includeHealthFlags, int page, int max)
     {
         var edition = await editionDao.RetrieveByIdAsync(editionId) ?? throw new NotFoundException("Edition not found.");
-        var rows = await decisionDao.RetrieveQueueAsync(editionId);
+        var (rows, count, approved) = await decisionDao.RetrieveQueuePageAsync(editionId, page, max);
         return new CampQueueDto
         {
             Capacity = edition.CampCapacity,
-            Approved = rows.Count(r => r.Decision == CampDecisionKind.Approved),
+            Approved = approved, Page = page, Max = max, Count = count,
             Rows = rows.Select(r => new CampQueueItemDto
             {
                 RegistrationId = r.RegistrationId, Reference = r.Reference, PersonId = r.PersonId, GivenName = r.GivenName, FamilyName = r.FamilyName,

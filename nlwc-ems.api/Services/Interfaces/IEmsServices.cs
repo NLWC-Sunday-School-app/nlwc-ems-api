@@ -259,7 +259,7 @@ public interface IStaffPeopleService : IBaseService<PersonRelationship>
 
 public interface ICampReviewService : IBaseService<CampDecision>
 {
-    Task<CampQueueDto> GetQueueAsync(Guid editionId, bool includeHealthFlags);
+    Task<CampQueueDto> GetQueueAsync(Guid editionId, bool includeHealthFlags, int page, int max);
 
     /// <summary>A human decision. Approval needs a camp capacity and room in it.</summary>
     Task DecideAsync(Guid staffPersonId, Guid registrationId, CampDecisionKind decision, string reason);

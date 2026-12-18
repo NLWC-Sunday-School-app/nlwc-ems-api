@@ -173,7 +173,18 @@ public class AccessLogDao(EmsDbContext dbContext, IHttpContextAccessor httpConte
 public class CampDecisionDao(EmsDbContext dbContext, IHttpContextAccessor httpContextAccessor, IAuditEventPublisher auditEventPublisher)
     : BaseDao<EmsDbContext, CampDecision>(dbContext, httpContextAccessor, auditEventPublisher), ICampDecisionDao
 {
-    public Task<List<CampQueueRow>> RetrieveQueueAsync(Guid editionId)
+    public Task<List<CampQueueRow>> RetrieveQueueAsync(Guid editionId) => Queue(editionId).ToListAsync();
+
+    public async Task<(List<CampQueueRow> Rows, int Count, int Approved)> RetrieveQueuePageAsync(Guid editionId, int page, int max)
+    {
+        var queue = Queue(editionId);
+        var count = await queue.CountAsync();
+        var approved = await queue.CountAsync(r => r.Decision == CampDecisionKind.Approved);
+        var rows = await queue.Skip(page * max).Take(max).ToListAsync();
+        return (rows, count, approved);
+    }
+
+    private IQueryable<CampQueueRow> Queue(Guid editionId)
     {
         // A List, not an array: on C# 14 an array's Contains binds to the span overload, which EF Core 9 cannot translate.
         var live = new List<RegistrationState> { RegistrationState.Submitted, RegistrationState.NeedsAction, RegistrationState.Confirmed, RegistrationState.Completed };
@@ -182,7 +193,7 @@ public class CampDecisionDao(EmsDbContext dbContext, IHttpContextAccessor httpCo
                 join p in DbContext.Set<Person>().AsNoTracking() on r.PersonId equals p.Id
                 where r.EditionId == editionId && r.ParticipationMode == ParticipationMode.Camp && live.Contains(r.State)
                 let d = latest.Where(x => x.RegistrationId == r.Id).OrderByDescending(x => x.DateCreated).ThenByDescending(x => x.Id).FirstOrDefault()
-                orderby r.DateCreated
+                orderby r.DateCreated, r.Id
                 select new CampQueueRow
                 {
                     RegistrationId = r.Id, Reference = r.Reference, PersonId = p.Id, GivenName = p.GivenName, FamilyName = p.FamilyName,
@@ -191,6 +202,6 @@ public class CampDecisionDao(EmsDbContext dbContext, IHttpContextAccessor httpCo
                         .OrderByDescending(c => c.DateCreated).ThenByDescending(c => c.Id).Select(c => c.Accepted).FirstOrDefault(),
                     HasHealthFlags = DbContext.Set<HealthDisclosure>().Any(h => h.RegistrationId == r.Id && h.HasFlags),
                     Decision = d == null ? null : d.Decision, DecisionReason = d == null ? null : d.Reason, DecidedAt = d == null ? null : d.DateCreated
-                }).ToListAsync();
+                });
     }
 }

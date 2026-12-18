@@ -460,6 +460,9 @@ public interface ICampDecisionDao : IBaseDao<CampDecision>
 {
     /// <summary>Every live camp registration of the edition with its current decision (null while pending), oldest first.</summary>
     Task<List<CampQueueRow>> RetrieveQueueAsync(Guid editionId);
+
+    /// <summary>One page of the queue, oldest first, with the whole queue's row count and approved count.</summary>
+    Task<(List<CampQueueRow> Rows, int Count, int Approved)> RetrieveQueuePageAsync(Guid editionId, int page, int max);
 }
 
 // ---- Attendance and custody ----

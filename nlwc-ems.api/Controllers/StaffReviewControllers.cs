@@ -47,6 +47,15 @@ public class StaffPeopleController(IStaffPeopleService peopleService) : Controll
         return Ok(ApiResponse.Ok("Marked as different people."));
     }
 
+    /// <summary>"These two are the same person." Church-wide and hard to undo, so it needs <c>people:merge</c>, which only Super Admin holds.</summary>
+    [HttpPost("duplicates/merge")]
+    public async Task<ActionResult<ApiResponse<MergePeopleResultDto>>> Merge([FromBody] MergePeopleRequest request)
+    {
+        if (!User.HasPermissionWithMfa(EmsPermissions.People.Merge)) return Denied(EmsPermissions.People.Merge);
+        var result = await peopleService.MergeAsync(User.GetPersonId(), request.SurvivorPersonId!.Value, request.MergedPersonId!.Value, request.Reason);
+        return Ok(ApiResponse<MergePeopleResultDto>.Ok(result, "Records merged."));
+    }
+
     [HttpPost("{id:guid}/spouse")]
     public async Task<ActionResult<ApiResponse>> Pair(Guid id, [FromBody] PairSpouseRequest request)
     {

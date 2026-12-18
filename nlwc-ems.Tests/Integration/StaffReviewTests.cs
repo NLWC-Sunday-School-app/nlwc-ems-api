@@ -85,6 +85,140 @@ public sealed class StaffReviewTests(TestApp app)
         (await Harness.Code(again)).Should().Be("already_reviewed");
     }
 
+    // ---- merging ----
+    private async Task<Guid> OpenEdition()
+    {
+        var admin = await h.StaffWith("super_admin");
+        var tag = Tag();
+        var created = await h.Send(HttpMethod.Post, "/api/v1/edition", admin.Headers, new
+        {
+            templateCode = "BB", slug = $"bb-{tag}", code = $"M{tag[..4]}", name = $"Merge test {tag}", startsOn = "2026-12-21", endsOn = "2026-12-23", venueName = "Faith Plaza"
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.OK, await created.Content.ReadAsStringAsync());
+        var edition = (await Harness.Data(created)).GetProperty("id").GetGuid();
+        await using var c = await app.Db.OpenConnectionAsync();
+        await c.ExecuteAsync("UPDATE event_editions SET registration_window = 'Open' WHERE id = @edition", new { edition });
+        return edition;
+    }
+
+    private async Task<Guid> Child(Staff guardian, string family, string given = "Tobi", string dob = "2017-05-01") =>
+        (await Harness.Data(await h.Send(HttpMethod.Post, "/api/v1/dependant", guardian.Headers,
+            new { givenName = given, familyName = family, dateOfBirth = dob, gender = "Male", relationship = "Parent" }))).GetProperty("id").GetGuid();
+
+    private async Task<Guid> Register(Staff guardian, Guid edition, Guid person)
+    {
+        var r = await h.Send(HttpMethod.Post, "/api/v1/registration", guardian.Headers, new { editionId = edition, personId = person, participationMode = "Day" });
+        r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
+        return (await Harness.Data(r)).GetProperty("id").GetGuid();
+    }
+
+    private const string MergeUrl = "/api/v1/admin/person/duplicates/merge";
+
+    [Fact]
+    public async Task A_child_recorded_by_two_guardians_is_merged_into_one_record()
+    {
+        var family = $"Merge{Tag()}";
+        var mum = await Adult($"Mum{Tag()}");
+        var dad = await Adult($"Dad{Tag()}");
+        var keep = await Child(mum, family);
+        var drop = await Child(dad, family);
+        var cousin = await Child(dad, family, "Tobias");   // looks like both, but staff already said it isn't the dropped one
+        var edition = await OpenEdition();
+        var registration = await Register(dad, edition, drop);
+        var officer = await h.StaffWith("registration_officer");
+        var admin = await h.StaffWith("super_admin");
+        (await h.Send(HttpMethod.Post, "/api/v1/admin/person/duplicates/dismiss", officer.Headers, new { personAId = drop, personBId = cousin, reason = "Cousin" })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var body = new { survivorPersonId = keep, mergedPersonId = drop, reason = "Same child, both parents added him" };
+        (await h.Send(HttpMethod.Post, MergeUrl, officer.Headers, body)).StatusCode.Should().Be(HttpStatusCode.Forbidden);   // people:edit is not enough
+        var merged = await h.Send(HttpMethod.Post, MergeUrl, admin.Headers, body);
+        merged.StatusCode.Should().Be(HttpStatusCode.OK, await merged.Content.ReadAsStringAsync());
+        (await Harness.Data(merged)).GetProperty("moved").GetProperty("registrations").GetInt32().Should().Be(1);
+
+        // One child left: both parents see him, and he has the registration.
+        var detail = await Harness.Data(await h.Send(HttpMethod.Get, $"/api/v1/admin/person/{keep}", officer.Headers));
+        detail.GetProperty("relations").EnumerateArray().Where(r => r.GetProperty("relation").GetString() == "Guardian").Select(r => r.GetProperty("personId").GetGuid())
+            .Should().BeEquivalentTo([mum.PersonId, dad.PersonId]);
+        detail.GetProperty("registrations").EnumerateArray().Should().ContainSingle(r => r.GetProperty("id").GetGuid() == registration);
+        foreach (var parent in new[] { mum, dad })
+            (await Harness.Data(await h.Send(HttpMethod.Get, "/api/v1/dependant", parent.Headers))).EnumerateArray().Select(d => d.GetProperty("personId").GetGuid())
+                .Should().Contain(keep).And.NotContain(drop);
+
+        // The dropped record is a pointer, out of search and out of the look-alike list; the cousin dismissal carried over.
+        var old = await Harness.Data(await h.Send(HttpMethod.Get, $"/api/v1/admin/person/{drop}", officer.Headers));
+        old.GetProperty("mergedInto").GetProperty("personId").GetGuid().Should().Be(keep);
+        var found = await Harness.Data(await h.Send(HttpMethod.Get, $"/api/v1/admin/person?q={family}", officer.Headers));
+        found.GetProperty("data").EnumerateArray().Select(p => p.GetProperty("id").GetGuid()).Should().BeEquivalentTo([keep, cousin]);
+        var pairs = (await Harness.Data(await h.Send(HttpMethod.Get, "/api/v1/admin/person/duplicates", officer.Headers))).EnumerateArray()
+            .SelectMany(p => new[] { p.GetProperty("a").GetProperty("id").GetGuid(), p.GetProperty("b").GetProperty("id").GetGuid() });
+        pairs.Should().NotContain([keep, drop, cousin]);
+
+        await using (var c = await app.Db.OpenConnectionAsync())
+            (await c.ExecuteScalarAsync<int>("SELECT count(*) FROM audit_events WHERE action = 'person.merged' AND record_id = @id", new { id = keep.ToString() })).Should().Be(1);
+
+        var again = await h.Send(HttpMethod.Post, MergeUrl, admin.Headers, body);
+        again.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await Harness.Code(again)).Should().Be("already_merged");
+    }
+
+    [Fact]
+    public async Task A_child_a_parent_entered_twice_ends_up_listed_once_under_that_parent()
+    {
+        var family = $"Twice{Tag()}";
+        var mum = await Adult($"Mum{Tag()}");
+        var keep = await Child(mum, family);
+        var drop = await Child(mum, family);
+        var admin = await h.StaffWith("super_admin");
+
+        var merged = await h.Send(HttpMethod.Post, MergeUrl, admin.Headers, new { survivorPersonId = keep, mergedPersonId = drop, reason = "Entered twice" });
+        merged.StatusCode.Should().Be(HttpStatusCode.OK, await merged.Content.ReadAsStringAsync());
+
+        (await Harness.Data(await h.Send(HttpMethod.Get, "/api/v1/dependant", mum.Headers))).EnumerateArray().Select(d => d.GetProperty("personId").GetGuid())
+            .Where(id => id == keep || id == drop).Should().Equal(keep);
+        var detail = await Harness.Data(await h.Send(HttpMethod.Get, $"/api/v1/admin/person/{keep}", admin.Headers));
+        detail.GetProperty("relations").EnumerateArray().Should().ContainSingle(r => r.GetProperty("relation").GetString() == "Guardian");
+
+        await using var c = await app.Db.OpenConnectionAsync();
+        (await c.ExecuteScalarAsync<int>("SELECT count(*) FROM guardian_authorizations WHERE dependant_person_id = @keep AND revoked_at IS NULL", new { keep })).Should().Be(1);
+        (await c.ExecuteScalarAsync<int>("SELECT count(*) FROM guardian_authorizations WHERE dependant_person_id = @keep AND revoked_at IS NOT NULL", new { keep })).Should().Be(1);   // the duplicate's, kept as history
+        (await c.ExecuteScalarAsync<int>("SELECT count(*) FROM person_relationships WHERE from_person_id = @drop OR to_person_id = @drop", new { drop })).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_merge_that_would_lose_something_is_refused_and_changes_nothing()
+    {
+        var admin = await h.StaffWith("super_admin");
+        async Task Refused(Guid survivor, Guid merged, HttpStatusCode status, string code)
+        {
+            var r = await h.Send(HttpMethod.Post, MergeUrl, admin.Headers, new { survivorPersonId = survivor, mergedPersonId = merged, reason = "Test" });
+            r.StatusCode.Should().Be(status, await r.Content.ReadAsStringAsync());
+            (await Harness.Code(r)).Should().Be(code);
+        }
+
+        var family = $"Refuse{Tag()}";
+        var one = await Adult(family);
+        var two = await Adult(family);
+        await Refused(one.PersonId, two.PersonId, HttpStatusCode.Conflict, "both_have_accounts");
+        await Refused(one.PersonId, one.PersonId, HttpStatusCode.BadRequest, "same_person");
+        await Refused(admin.PersonId, one.PersonId, HttpStatusCode.Conflict, "own_record");
+
+        var mum = await Adult($"Mum{Tag()}");
+        var dad = await Adult($"Dad{Tag()}");
+        var a = await Child(mum, family);
+        var b = await Child(dad, family);
+        var older = await Child(dad, family, dob: "2016-05-01");
+        await Refused(a, older, HttpStatusCode.BadRequest, "different_birth_dates");
+
+        var edition = await OpenEdition();
+        await Register(mum, edition, a);
+        var registration = await Register(dad, edition, b);
+        await Refused(a, b, HttpStatusCode.Conflict, "registration_clash");
+
+        await using var c = await app.Db.OpenConnectionAsync();
+        (await c.ExecuteScalarAsync<Guid>("SELECT person_id FROM registrations WHERE id = @registration", new { registration })).Should().Be(b);
+        (await c.ExecuteScalarAsync<int>("SELECT count(*) FROM people WHERE id = @b AND merged_into_person_id IS NULL", new { b })).Should().Be(1);
+    }
+
     // ---- spouses ----
     [Fact]
     public async Task Staff_pair_two_adult_spouses_and_can_remove_the_link()

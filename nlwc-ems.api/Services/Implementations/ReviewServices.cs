@@ -34,7 +34,8 @@ public class StaffPeopleService(IStaffPeopleDao peopleDao, IPersonDao personDao,
             },
             Gender = d.Person.Gender,
             Relations = d.Relations.Select(r => new StaffPersonRelationDto { Relation = r.Relation, PersonId = r.PersonId, Name = r.Name }).ToList(),
-            Registrations = d.Registrations.Select(r => new StaffPersonRegistrationDto { Id = r.Id, Reference = r.Reference, EditionName = r.EditionName, State = r.State, Mode = r.Mode }).ToList()
+            Registrations = d.Registrations.Select(r => new StaffPersonRegistrationDto { Id = r.Id, Reference = r.Reference, EditionName = r.EditionName, State = r.State, Mode = r.Mode }).ToList(),
+            MergedInto = d.MergedInto is { } m ? new StaffPersonRelationDto { Relation = m.Relation, PersonId = m.PersonId, Name = m.Name } : null
         };
     }
 
@@ -55,6 +56,24 @@ public class StaffPeopleService(IStaffPeopleDao peopleDao, IPersonDao personDao,
         {
             throw new AppException("This pair was already reviewed.", isConflict: true, code: "already_reviewed");
         }
+    }
+
+    public async Task<MergePeopleResultDto> MergeAsync(Guid staffPersonId, Guid survivorId, Guid mergedId, string reason)
+    {
+        if (survivorId == mergedId) throw new ValidationException(["Pick two different people."], "same_person");
+        PersonMergeFacts? facts = null;
+        var moved = await peopleDao.MergeAsync(survivorId, mergedId, f => { PersonRules.CheckMerge(f, staffPersonId); facts = f; });
+        await auditPublisher.PublishAsync(new EntityAuditEvent
+        {
+            EntityType = nameof(Person), RecordId = survivorId.ToString(), DisplayName = "People merged", Action = "person.merged", Reason = reason.Trim(),
+            Detail = new
+            {
+                survivorId, mergedId,
+                mergedName = $"{facts!.Merged.GivenName} {facts.Merged.FamilyName}".Trim(), mergedDateOfBirth = facts.Merged.DateOfBirth,
+                moved
+            }
+        });
+        return new MergePeopleResultDto { SurvivorPersonId = survivorId, Moved = moved };
     }
 
     public async Task PairSpousesAsync(Guid staffPersonId, Guid personId, Guid spouseId, string reason)

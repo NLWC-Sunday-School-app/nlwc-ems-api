@@ -1,10 +1,35 @@
 using System.Text.RegularExpressions;
+using nlwc.ems.Core.Models;
 
 namespace nlwc.ems.Services.Implementations;
 
 /// <summary>Pure rules for people and family data, kept out of the services so they can be tested on their own.</summary>
 public static partial class PersonRules
 {
+    /// <summary>Refuses a merge that would lose or confuse something, so staff resolve it by hand first. Merging is for one human
+    /// recorded twice; anything that suggests two different people, or that the database could only keep one of, stops it.</summary>
+    public static void CheckMerge(PersonMergeFacts f, Guid staffPersonId)
+    {
+        string Name(Person p) => $"{p.GivenName} {p.FamilyName}".Trim();
+        if (f.Survivor.MergedIntoPersonId is not null || f.Merged.MergedIntoPersonId is not null)
+            throw new AppException("One of these records was already merged. Refresh the page.", isConflict: true, code: "already_merged");
+        if (staffPersonId == f.Survivor.Id || staffPersonId == f.Merged.Id)
+            throw new AppException("You can't merge your own record. Ask another administrator.", isConflict: true, code: "own_record");
+        if (f.Survivor.DateOfBirth is { } a && f.Merged.DateOfBirth is { } b && a != b)
+            throw new ValidationException([$"The two records have different dates of birth ({a:yyyy-MM-dd} and {b:yyyy-MM-dd}). Correct the wrong one first."], "different_birth_dates");
+        if (f.Survivor.Gender is { } g1 && f.Merged.Gender is { } g2 && g1 != g2)
+            throw new ValidationException(["The two records have different genders. Correct the wrong one first."], "different_gender");
+        if (f.RelatedToEachOther)
+            throw new AppException($"{Name(f.Survivor)} and {Name(f.Merged)} are recorded as relatives of each other, so they look like different people. Remove that link first if it is wrong.",
+                isConflict: true, code: "related_to_each_other");
+        if (f.SurvivorHasAccount && f.MergedHasAccount)
+            throw new AppException("Both records have their own sign-in. Only one account can belong to a person, so these can't be merged here.", isConflict: true, code: "both_have_accounts");
+        if (f.ClashingEditions.Count > 0)
+            throw new AppException($"Both records are registered for {string.Join(", ", f.ClashingEditions)}. Cancel the duplicate registration first.", isConflict: true, code: "registration_clash");
+        if (f.SurvivorSpouseId is { } s1 && f.MergedSpouseId is { } s2 && s1 != s2)
+            throw new AppException("The two records have different spouses on record. Remove the wrong spouse link first.", isConflict: true, code: "two_spouses");
+    }
+
     /// <summary>Every child must be recorded as male or female. Throws <c>gender_required</c> naming the child when it is missing.</summary>
     public static Gender RequireChildGender(Gender? gender, string childName)
         => gender ?? throw new ValidationException([$"Select male or female for {childName}."], "gender_required");

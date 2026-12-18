@@ -16,6 +16,8 @@ public class PersonConfiguration : IEntityTypeConfiguration<Person>
         builder.Property(p => p.MaritalStatus).HasMaxLength(30);
         builder.Property(p => p.Country).HasMaxLength(60);
         builder.Property(p => p.City).HasMaxLength(100);
+        builder.HasIndex(p => p.MergedIntoPersonId);
+        builder.HasOne<Person>().WithMany().HasForeignKey(p => p.MergedIntoPersonId);
         // The trigram index on the full name is created in the migration (an expression index).
     }
 }

@@ -427,11 +427,30 @@ public class StaffPersonRegistrationRow
 public class StaffPersonDetailRow
 {
     public Person Person { get; set; } = null!;
+    public StaffPersonRelationRow? MergedInto { get; set; }
     public List<StaffPersonRelationRow> Relations { get; set; } = [];
     public List<StaffPersonRegistrationRow> Registrations { get; set; } = [];
 }
 
 public class DuplicatePairRow { public StaffPersonRow A { get; set; } = null!; public StaffPersonRow B { get; set; } = null!; }
+
+/// <summary>What the merge rules need to know about two records, read under a lock inside the merge's transaction.</summary>
+public class PersonMergeFacts
+{
+    public Person Survivor { get; set; } = null!;
+    public Person Merged { get; set; } = null!;
+    public bool SurvivorHasAccount { get; set; }
+    public bool MergedHasAccount { get; set; }
+
+    /// <summary>Editions both records have a live (not cancelled, rejected or expired) registration for.</summary>
+    public List<string> ClashingEditions { get; set; } = [];
+
+    public Guid? SurvivorSpouseId { get; set; }
+    public Guid? MergedSpouseId { get; set; }
+
+    /// <summary>True when a relationship or guardian authorization links the two records to each other.</summary>
+    public bool RelatedToEachOther { get; set; }
+}
 
 public interface IStaffPeopleDao : IBaseDao<PersonRelationship>
 {
@@ -448,6 +467,11 @@ public interface IStaffPeopleDao : IBaseDao<PersonRelationship>
     Task PairSpousesAsync(Guid a, Guid b);
 
     Task UnpairSpousesAsync(Guid a, Guid b);
+
+    /// <summary>In one transaction: locks both people, reads the facts and hands them to <paramref name="check"/> (which throws to
+    /// stop the merge), then moves everything <paramref name="mergedId"/> owns or did onto <paramref name="survivorId"/> and leaves
+    /// the merged record inactive with <see cref="Person.MergedIntoPersonId"/> set. Returns how many rows moved, per table.</summary>
+    Task<Dictionary<string, int>> MergeAsync(Guid survivorId, Guid mergedId, Action<PersonMergeFacts> check);
 }
 
 // ---- Staff: camp review ----

@@ -69,7 +69,7 @@ The ~10% that is deliberately different comes straight from the gap analysis:
 | Event editions | Lifecycle stepper, capability toggles (Accommodation off for Couples), clone without people data | Super, Event | EVT-01–03, §7 |
 | Pricing & rate plans | Matrix by band × category with Amount / Free / Unconfigured / Not offered cells; draft → approval → publish; drafter ≠ approver; publish-readiness gaps; preview quote; version history; copy-as-draft | Super, Event (draft), Finance (approve) | PRICE-01–04, §13.2 |
 | Registrations | Four-axis table, filters, detail drawer with restricted health and history | Super, Event | REG-01, OPS-01 |
-| People & claims | Duplicate review side-by-side; no merge button; owner verification | Super, Event | PRO-02, G-10 |
+| People & claims | Duplicate review side-by-side; never merged automatically; "Same person…" merge only with `people:merge` (Super Admin), a reason and a side-by-side check; owner verification | Super, Event | PRO-02, G-10 |
 | Spouse pairing | Awaiting / disputed links, impact review | Super, Event, Accom | SS-03/04, AT-18 |
 | Camp review | Human decision queue; blocked until camp rule is published | Super, Event, Safety | BB-07, D-02 |
 | Accommodation | Capacity meters (sold/held/free), unit grid, paid-but-unallocated queue | Super, Event, Accom | INV-01–03, GAP-19 |

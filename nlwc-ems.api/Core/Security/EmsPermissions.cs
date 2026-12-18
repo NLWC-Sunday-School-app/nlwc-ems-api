@@ -13,7 +13,7 @@ public static class EmsPermissions
     public static class Custody { public const string Scan = "custody:scan"; public const string Act = "custody:act"; public const string View = "custody:view"; }
     public static class Config { public const string View = "config:view"; public const string Edit = "config:edit"; }
     public static class Registrations { public const string View = "registrations:view"; public const string Edit = "registrations:edit"; }
-    public static class People { public const string View = "people:view"; public const string Edit = "people:edit"; }
+    public static class People { public const string View = "people:view"; public const string Edit = "people:edit"; public const string Merge = "people:merge"; }
     public static class Staff { public const string View = "staff:view"; public const string Edit = "staff:edit"; }
     public static class Audit { public const string View = "audit:view"; }
     public static class Communications { public const string View = "communications:view"; public const string Edit = "communications:edit"; }
@@ -26,7 +26,7 @@ public static class EmsPermissions
         ["custody"] = ["scan", "act", "view"],
         ["config"] = ["view", "edit"],
         ["registrations"] = ["view", "edit"],
-        ["people"] = ["view", "edit"],
+        ["people"] = ["view", "edit", "merge"],
         ["staff"] = ["view", "edit"],
         ["audit"] = ["view"],
         ["communications"] = ["view", "edit"],

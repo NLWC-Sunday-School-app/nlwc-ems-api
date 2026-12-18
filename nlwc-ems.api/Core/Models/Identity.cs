@@ -15,6 +15,10 @@ public class Person : BaseEntity
     public string? MaritalStatus { get; set; }
     public string? Country { get; set; }
     public string? City { get; set; }
+
+    /// <summary>Set when staff merged this record into another one (the same human recorded twice). The record is kept, inactive
+    /// and empty, so old links and audit entries still resolve; everything it owned now belongs to that person.</summary>
+    public Guid? MergedIntoPersonId { get; set; }
 }
 
 /// <summary>Sign-in identity. <see cref="BaseEntity.Status"/> Inactive means disabled; a temporary lockout is

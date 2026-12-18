@@ -254,6 +254,11 @@ public interface IStaffPeopleService : IBaseService<PersonRelationship>
     /// <summary>"These are different people": the pair is not offered again. The reason is audited.</summary>
     Task DismissDuplicateAsync(Guid staffPersonId, Guid personAId, Guid personBId, string reason);
 
+    /// <summary>"These are the same person": moves everything the merged record owns onto the survivor, in one transaction, and
+    /// leaves the merged record inactive as a pointer. Refused (see <see cref="Implementations.PersonRules.CheckMerge"/>) when anything
+    /// would be lost or the records look like different people. The reason and the rows moved are audited.</summary>
+    Task<MergePeopleResultDto> MergeAsync(Guid staffPersonId, Guid survivorId, Guid mergedId, string reason);
+
     /// <summary>Both must be adults and unmarried in our records; the link goes both ways.</summary>
     Task PairSpousesAsync(Guid staffPersonId, Guid personId, Guid spouseId, string reason);
 

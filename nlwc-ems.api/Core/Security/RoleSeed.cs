@@ -16,7 +16,7 @@ public static class RoleSeed
     public static readonly IReadOnlyList<RoleDef> Roles =
     [
         new(RoleId(1), "super_admin", "Super Admin",
-            [("config", "edit"), ("staff", "edit"), ("audit", "view"), ("registrations", "edit"), ("people", "edit"), ("custody", "view"), ("health", "view")]),
+            [("config", "edit"), ("staff", "edit"), ("audit", "view"), ("registrations", "edit"), ("people", "merge"), ("custody", "view"), ("health", "view")]),
         new(RoleId(2), "event_admin", "Event Admin",
             [("config", "edit"), ("registrations", "edit"), ("people", "edit"), ("pricing", "draft"), ("custody", "view"), ("health", "flags"), ("communications", "edit")]),
         new(RoleId(3), "finance_officer", "Finance Officer",

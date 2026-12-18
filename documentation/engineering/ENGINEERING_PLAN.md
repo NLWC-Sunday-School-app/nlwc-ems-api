@@ -339,7 +339,7 @@ Source of truth: [documentation/design/admin/index.html](../design/admin/index.h
 | | `/editions/:id/content` (copy, FAQ, days, venue) | Event | 1 |
 | | `/editions/:id/pricing` (matrix, draft → approve → publish, preview quote) | Event (draft), Finance (approve) | 1 (model + FREE rules), 2 (full) |
 | | `/registrations` (four-axis table, detail drawer, restricted health) | Super, Event | 1 |
-| | `/people` (duplicate review, claims; no merge button) | Super, Event | 1 |
+| | `/people` (duplicate review, claims; manual merge needs `people:merge`, Super Admin only) | Super, Event | 1 |
 | | `/pairing` (spouse links) | Super, Event, Accom | 2 |
 | Operations | `/camp-review` (human decision queue) | Super, Event, Safety | 1 |
 | | `/accommodation` (capacity, unit grid, paid-but-unallocated) | Super, Event, Accom | 2 |

@@ -2122,6 +2122,10 @@ namespace nlwc.ems.Data.EFCore.Migrations
                         .HasColumnType("varchar(30)")
                         .HasColumnName("marital_status");
 
+                    b.Property<Guid?>("MergedIntoPersonId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("merged_into_person_id");
+
                     b.Property<string>("MiddleName")
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)")
@@ -2145,6 +2149,9 @@ namespace nlwc.ems.Data.EFCore.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_people");
+
+                    b.HasIndex("MergedIntoPersonId")
+                        .HasDatabaseName("ix_people_merged_into_person_id");
 
                     b.ToTable("people", (string)null);
                 });
@@ -3222,7 +3229,7 @@ namespace nlwc.ems.Data.EFCore.Migrations
                             Id = new Guid("c425ff71-fbf4-181d-661b-7ca58fa061ed"),
                             DateCreated = new DateTime(2026, 10, 31, 0, 0, 0, 0, DateTimeKind.Utc),
                             DateModified = new DateTime(2026, 10, 31, 0, 0, 0, 0, DateTimeKind.Utc),
-                            Level = "edit",
+                            Level = "merge",
                             Resource = "people",
                             RoleId = new Guid("0192f5a0-0000-7000-8000-000000000101"),
                             Status = "Active"
@@ -4027,6 +4034,14 @@ namespace nlwc.ems.Data.EFCore.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_mfa_factors_accounts_account_id");
+                });
+
+            modelBuilder.Entity("nlwc.ems.Core.Models.Person", b =>
+                {
+                    b.HasOne("nlwc.ems.Core.Models.Person", null)
+                        .WithMany()
+                        .HasForeignKey("MergedIntoPersonId")
+                        .HasConstraintName("fk_people_people_merged_into_person_id");
                 });
 
             modelBuilder.Entity("nlwc.ems.Core.Models.PersonRelationship", b =>

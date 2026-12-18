@@ -155,6 +155,9 @@ public class StaffPersonDetailDto
     public Gender? Gender { get; set; }
     public List<StaffPersonRelationDto> Relations { get; set; } = [];
     public List<StaffPersonRegistrationDto> Registrations { get; set; } = [];
+
+    /// <summary>Set when this record was merged into another one; the record itself is then empty and inactive.</summary>
+    public StaffPersonRelationDto? MergedInto { get; set; }
 }
 
 public class StaffPersonRelationDto { public string Relation { get; set; } = string.Empty; public Guid PersonId { get; set; } public string Name { get; set; } = string.Empty; }
@@ -175,6 +178,25 @@ public class DismissDuplicateRequest
     [Required] public Guid? PersonAId { get; set; }
     [Required] public Guid? PersonBId { get; set; }
     [Required, MaxLength(500)] public string Reason { get; set; } = string.Empty;
+}
+
+public class MergePeopleRequest
+{
+    /// <summary>The record that stays.</summary>
+    [Required] public Guid? SurvivorPersonId { get; set; }
+
+    /// <summary>The record whose registrations, family links and sign-in move to the survivor. It is kept, inactive, as a pointer.</summary>
+    [Required] public Guid? MergedPersonId { get; set; }
+
+    [Required, MaxLength(500)] public string Reason { get; set; } = string.Empty;
+}
+
+public class MergePeopleResultDto
+{
+    public Guid SurvivorPersonId { get; set; }
+
+    /// <summary>Rows moved onto the survivor, per table.</summary>
+    public Dictionary<string, int> Moved { get; set; } = [];
 }
 
 public class PairSpouseRequest

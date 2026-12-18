@@ -5,6 +5,10 @@ namespace nlwc.ems.Services.Implementations;
 /// <summary>Pure rules for people and family data, kept out of the services so they can be tested on their own.</summary>
 public static partial class PersonRules
 {
+    /// <summary>Every child must be recorded as male or female. Throws <c>gender_required</c> naming the child when it is missing.</summary>
+    public static Gender RequireChildGender(Gender? gender, string childName)
+        => gender ?? throw new ValidationException([$"Select male or female for {childName}."], "gender_required");
+
     /// <summary>Dependants are guardian-managed minors with no account of their own: 0 to 17. A person aged 13 or over is still an
     /// independent person with their own registration and price, but until they are 18 a guardian registers for them and gives
     /// the consents (ADR-0009).</summary>

@@ -47,6 +47,10 @@ public class RegistrationService(IRegistrationDao registrationDao, IConsentRecor
         // Someone who is 18 on the reference date is an adult for this event: a guardian cannot answer consents for them.
         if (!RegistrationRules.IsMinor(age) && subjectId != callerPersonId)
             throw new ValidationException(["This person is 18 or over at this event and must register themself."], "adult_registers_themself");
+        if (RegistrationRules.IsMinor(age) && subject.Gender is null)
+            throw new ValidationException([subjectId == callerPersonId
+                ? "Add your gender (male or female) to your profile before registering."
+                : $"Select male or female for {subject.GivenName} before registering. You can set it when you edit their details."], "gender_required");
 
         if (!RegistrationRules.WithinEditionAge(age, edition.MaxAge, edition.MinAge))
             throw new ValidationException([age < Math.Max(edition.MinAge ?? 0, RegistrationRules.MinRegistrationAge)
@@ -338,7 +342,7 @@ public class StaffRegistrationService(IRegistrationDao registrationDao, IHealthD
     public async Task<string> ExportCsvAsync(Guid editionId, StaffRegistrationFilter filter, bool includeHealthFlags, string reason)
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append("Reference,Given name,Family name,State,Mode,Age band,Created");
+        sb.Append("Reference,Given name,Family name,Gender,State,Mode,Age band,Created");
         if (includeHealthFlags) sb.Append(",Health flags");
         sb.Append("\r\n");
         var total = 0;
@@ -348,7 +352,7 @@ public class StaffRegistrationService(IRegistrationDao registrationDao, IHealthD
             var batch = rows.Data.ToList();
             foreach (var r in batch)
             {
-                sb.Append(string.Join(',', Csv(r.Reference), Csv(r.GivenName), Csv(r.FamilyName), r.State, r.ParticipationMode, Csv(r.AgeBand ?? ""), r.DateCreated.ToString("yyyy-MM-dd HH:mm")));
+                sb.Append(string.Join(',', Csv(r.Reference), Csv(r.GivenName), Csv(r.FamilyName), r.Gender?.ToString() ?? "", r.State, r.ParticipationMode, Csv(r.AgeBand ?? ""), r.DateCreated.ToString("yyyy-MM-dd HH:mm")));
                 if (includeHealthFlags) sb.Append(',').Append(r.HasHealthFlags ? "Yes" : "No");
                 sb.Append("\r\n");
             }
@@ -410,7 +414,7 @@ public class StaffRegistrationService(IRegistrationDao registrationDao, IHealthD
             Page = rows.Page, Max = rows.Max, Count = rows.Count,
             Data = rows.Data.Select(r => new StaffRegistrationDto
             {
-                Id = r.Id, Reference = r.Reference, PersonId = r.PersonId, GivenName = r.GivenName, FamilyName = r.FamilyName, State = r.State,
+                Id = r.Id, Reference = r.Reference, PersonId = r.PersonId, GivenName = r.GivenName, FamilyName = r.FamilyName, Gender = r.Gender, State = r.State,
                 ParticipationMode = r.ParticipationMode, AgeBand = r.AgeBand, DateCreated = r.DateCreated,
                 // Flags-only roles see that something exists; roles without health access are not told even that.
                 HasHealthFlags = includeHealthFlags ? r.HasHealthFlags : null,

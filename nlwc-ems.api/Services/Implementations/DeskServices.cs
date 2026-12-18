@@ -20,7 +20,7 @@ public class DeskService(IUnitOfWork unitOfWork, IEditionDao editionDao, IPerson
         foreach (var d in await guardianDao.RetrieveDependantsAsync(personId))
             dependants.Add(new()
             {
-                PersonId = d.PersonId, GivenName = d.GivenName, FamilyName = d.FamilyName, DateOfBirth = d.DateOfBirth, Relationship = d.Relationship,
+                PersonId = d.PersonId, GivenName = d.GivenName, FamilyName = d.FamilyName, DateOfBirth = d.DateOfBirth, Gender = d.Gender, Relationship = d.Relationship,
                 Reference = (await registrationDao.RetrieveActiveAsync(d.PersonId, editionId))?.Reference
             });
         return new DeskFamilyDto
@@ -185,6 +185,12 @@ public class DeskService(IUnitOfWork unitOfWork, IEditionDao editionDao, IPerson
             if (await guardianDao.RetrieveActiveAsync(guardianPersonId, id) is null)
                 throw new ValidationException(["That child is not linked to this adult."], "not_a_dependant");
             childId = id;
+            var existing = await personDao.RetrieveByIdAsync(id) ?? throw new NotFoundException("Not found.");
+            if (existing.Gender is null)
+            {
+                existing.Gender = PersonRules.RequireChildGender(request.Gender, existing.GivenName);
+                await personDao.UpdateAsync(existing);
+            }
         }
         else
         {

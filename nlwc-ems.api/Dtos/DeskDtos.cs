@@ -142,6 +142,7 @@ public class DeskDependantDto
     public string GivenName { get; set; } = string.Empty;
     public string FamilyName { get; set; } = string.Empty;
     public DateOnly? DateOfBirth { get; set; }
+    public Gender? Gender { get; set; }
     public string Relationship { get; set; } = string.Empty;
 
     /// <summary>The child's live registration for the edition, if any.</summary>

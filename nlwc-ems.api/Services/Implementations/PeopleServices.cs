@@ -65,9 +65,10 @@ public class DependantService(IGuardianAuthorizationDao guardianDao, IPersonDao 
         if (PersonRules.AgeOn(dob, PersonRules.TodayLagos()) > PersonRules.MaxDependantAge)
             throw new ValidationException(["Only people under 18 can be added as a child. Adults manage their own profile."], "too_old_for_dependant");
 
+        var gender = PersonRules.RequireChildGender(request.Gender, request.GivenName.Trim());
         var dependant = new Person
         {
-            Id = Guid.NewGuid(), GivenName = request.GivenName.Trim(), FamilyName = request.FamilyName.Trim(), DateOfBirth = dob, Gender = request.Gender
+            Id = Guid.NewGuid(), GivenName = request.GivenName.Trim(), FamilyName = request.FamilyName.Trim(), DateOfBirth = dob, Gender = gender
         };
         var authorization = new GuardianAuthorization
         {
@@ -96,7 +97,7 @@ public class DependantService(IGuardianAuthorizationDao guardianDao, IPersonDao 
 
         person.GivenName = request.GivenName.Trim();
         person.FamilyName = request.FamilyName.Trim();
-        person.Gender = request.Gender;
+        person.Gender = PersonRules.RequireChildGender(request.Gender, request.GivenName.Trim());
         await personDao.UpdateAsync(person);
 
         authorization.DeclaredRelationship = request.Relationship!.Value.ToString();

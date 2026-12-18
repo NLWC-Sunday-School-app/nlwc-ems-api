@@ -66,7 +66,7 @@ public class RegistrationDao(EmsDbContext dbContext, IHttpContextAccessor httpCo
                         && (text == null || EF.Functions.Like(p.GivenName + " " + p.FamilyName, text) || EF.Functions.Like(r.Reference, text))
                     select new StaffRegistrationRow
                     {
-                        Id = r.Id, Reference = r.Reference, PersonId = p.Id, GivenName = p.GivenName, FamilyName = p.FamilyName, State = r.State,
+                        Id = r.Id, Reference = r.Reference, PersonId = p.Id, GivenName = p.GivenName, FamilyName = p.FamilyName, Gender = p.Gender, State = r.State,
                         ParticipationMode = r.ParticipationMode, AgeBand = r.AgeBand, DateCreated = r.DateCreated,
                         HasHealthFlags = DbContext.Set<HealthDisclosure>().Any(h => h.RegistrationId == r.Id && h.HasFlags)
                     };

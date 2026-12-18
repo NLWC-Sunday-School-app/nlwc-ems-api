@@ -119,6 +119,7 @@ public class StaffRegistrationDto
     public Guid PersonId { get; set; }
     public string GivenName { get; set; } = string.Empty;
     public string FamilyName { get; set; } = string.Empty;
+    public Gender? Gender { get; set; }
     public RegistrationState State { get; set; }
     public ParticipationMode ParticipationMode { get; set; }
     public string? AgeBand { get; set; }

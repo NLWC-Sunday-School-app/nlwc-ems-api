@@ -43,7 +43,7 @@ public class PeopleServiceTests
     {
         var act = () => Dependants().AddAsync(_guardian, new AddDependantRequest
         {
-            GivenName = "Tobi", FamilyName = "Obi", DateOfBirth = DateOnly.Parse(Dob(age)), Relationship = GuardianRelationship.Parent
+            GivenName = "Tobi", FamilyName = "Obi", DateOfBirth = DateOnly.Parse(Dob(age)), Gender = Gender.Male, Relationship = GuardianRelationship.Parent
         });
 
         if (allowed) await act.Should().NotThrowAsync();
@@ -59,7 +59,7 @@ public class PeopleServiceTests
 
         var id = await Dependants().AddAsync(_guardian, new AddDependantRequest
         {
-            GivenName = " Tobi ", FamilyName = "Obi", DateOfBirth = DateOnly.Parse(Dob(8)), Relationship = GuardianRelationship.Grandparent
+            GivenName = " Tobi ", FamilyName = "Obi", DateOfBirth = DateOnly.Parse(Dob(8)), Gender = Gender.Male, Relationship = GuardianRelationship.Grandparent
         });
 
         id.Should().Be(person!.Id);

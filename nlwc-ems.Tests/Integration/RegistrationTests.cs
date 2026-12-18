@@ -96,9 +96,34 @@ public sealed class RegistrationTests(TestApp app)
     {
         var (edition, _) = await NewEdition();
         var u = await h.NewUser();
-        (await h.Send(HttpMethod.Put, "/api/v1/profile", u.Headers, new { givenName = "Teen", familyName = "Obi", dateOfBirth = "2011-01-01" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await h.Send(HttpMethod.Put, "/api/v1/profile", u.Headers, new { givenName = "Teen", familyName = "Obi", dateOfBirth = "2011-01-01", gender = "Female" })).StatusCode.Should().Be(HttpStatusCode.OK);
         var response = await Register(u, edition, null);
         response.IsSuccessStatusCode.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Every_child_needs_a_gender_to_be_added_or_registered()
+    {
+        var (edition, _) = await NewEdition();
+        var u = await h.NewUser();
+
+        var noGender = await h.Send(HttpMethod.Post, "/api/v1/dependant", u.Headers, new { givenName = "Tobi", familyName = "Obi", dateOfBirth = NineOnReference, relationship = "Parent" });
+        noGender.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // A child saved before gender was required cannot be registered until it is filled in.
+        var kid = await Kid(u);
+        await using (var c = await app.Db.OpenConnectionAsync())
+            await c.ExecuteAsync("UPDATE people SET gender = NULL WHERE id = @kid", new { kid });
+        var refused = await Register(u, edition, kid);
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Harness.Code(refused)).Should().Be("gender_required");
+
+        // Editing the child cannot clear it, and setting it lets the registration through.
+        (await h.Send(HttpMethod.Put, $"/api/v1/dependant/{kid}", u.Headers, new { givenName = "Tobi", familyName = "Obi", relationship = "Parent" }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await h.Send(HttpMethod.Put, $"/api/v1/dependant/{kid}", u.Headers, new { givenName = "Tobi", familyName = "Obi", gender = "Male", relationship = "Parent" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Register(u, edition, kid)).StatusCode.Should().Be(HttpStatusCode.Created);
     }
 
     [Fact]
@@ -393,6 +418,7 @@ public sealed class RegistrationTests(TestApp app)
         var row = asMedical.GetProperty("data")[0];
         row.GetProperty("id").GetGuid().Should().Be(registration);
         row.GetProperty("givenName").GetString().Should().Be("Tobi");
+        row.GetProperty("gender").GetString().Should().Be("Male");
         row.GetProperty("registrantName").GetString().Should().NotBeNullOrWhiteSpace();   // who registered the child
         row.GetProperty("hasHealthFlags").GetBoolean().Should().BeTrue();
         row.ToString().Should().NotContain("asthma").And.NotContain("Inhaler");   // the queue never carries health content

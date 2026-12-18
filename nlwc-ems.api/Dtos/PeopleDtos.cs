@@ -65,6 +65,8 @@ public class AddDependantRequest
     [Required]
     public DateOnly? DateOfBirth { get; set; }
 
+    /// <summary>Every child has one: camp rooms, groups and the dashboard counts depend on it.</summary>
+    [Required(ErrorMessage = "Select male or female for the child.")]
     public Gender? Gender { get; set; }
 
     [Required]
@@ -82,6 +84,7 @@ public class UpdateDependantRequest
     /// <summary>Only accepted while the child has none, or when it matches the stored one.</summary>
     public DateOnly? DateOfBirth { get; set; }
 
+    [Required(ErrorMessage = "Select male or female for the child.")]
     public Gender? Gender { get; set; }
 
     [Required]

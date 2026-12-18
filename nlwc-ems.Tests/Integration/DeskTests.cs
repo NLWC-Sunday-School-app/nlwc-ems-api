@@ -133,8 +133,8 @@ public sealed class DeskTests(TestApp app)
             contact = new { givenName = "Chioma", familyName = family, dateOfBirth = "1985-05-17" },
             children = new object[]
             {
-                new { givenName = "Tobi", familyName = family, dateOfBirth = NineOnReference, relationship = "Parent", participationMode = "Day", health = Health },
-                new { givenName = "Kemi", familyName = family, dateOfBirth = "2000-01-01", relationship = "Parent", participationMode = "Day", health = Health }
+                new { givenName = "Tobi", familyName = family, dateOfBirth = NineOnReference, gender = "Male", relationship = "Parent", participationMode = "Day", health = Health },
+                new { givenName = "Kemi", familyName = family, dateOfBirth = "2000-01-01", gender = "Female", relationship = "Parent", participationMode = "Day", health = Health }
             },
             emergencyContacts = new[] { new { fullName = "Emeka Obi", relationship = "Uncle", phone = "08087654321" } },
             consentCapture = "Verbal", consentsGiven = true

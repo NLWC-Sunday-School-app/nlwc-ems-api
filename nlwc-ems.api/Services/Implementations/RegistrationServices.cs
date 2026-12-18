@@ -16,10 +16,20 @@ public class RegistrationService(IRegistrationDao registrationDao, IConsentRecor
     public async Task<RegistrationDto> GetAsync(Guid callerPersonId, Guid registrationId)
         => ToDto(await RequireAsync(callerPersonId, registrationId));
 
-    public async Task<RegistrationDto> CreateAsync(Guid callerPersonId, CreateRegistrationRequest request)
+    public Task<RegistrationDto> CreateAsync(Guid callerPersonId, CreateRegistrationRequest request)
+        => CreateCoreAsync(callerPersonId, request, staffPersonId: null);
+
+    public Task<RegistrationDto> CreateAtDeskAsync(Guid staffPersonId, Guid registrantPersonId, CreateRegistrationRequest request)
+        => CreateCoreAsync(registrantPersonId, request, staffPersonId);
+
+    public async Task<ReviewDto> SubmitAtDeskAsync(Guid staffPersonId, Guid registrantPersonId, Guid registrationId)
+        => (await SubmitWithoutEmailAsync(registrantPersonId, registrationId, staffPersonId)).Review;
+
+    /// <summary>With a staff member (the desk) the window is not checked here: the desk may also register on event day.</summary>
+    private async Task<RegistrationDto> CreateCoreAsync(Guid callerPersonId, CreateRegistrationRequest request, Guid? staffPersonId)
     {
         var edition = await editionDao.RetrieveByIdAsync(request.EditionId!.Value) ?? throw new NotFoundException("Edition not found.");
-        if (edition.RegistrationWindow != RegistrationWindow.Open)
+        if (staffPersonId is null && edition.RegistrationWindow != RegistrationWindow.Open)
             throw new AppException("Registration is not open for this event.", isConflict: true, code: "registration_closed");
 
         var subjectId = request.PersonId ?? callerPersonId;
@@ -59,6 +69,8 @@ public class RegistrationService(IRegistrationDao registrationDao, IConsentRecor
             new() { Id = Guid.NewGuid(), RegistrationId = registration.Id, PersonId = callerPersonId, Role = RegistrationRole.Registrant },
             new() { Id = Guid.NewGuid(), RegistrationId = registration.Id, PersonId = subjectId, Role = RegistrationRole.Beneficiary }
         ];
+        if (staffPersonId is { } staff)
+            actors.Add(new() { Id = Guid.NewGuid(), RegistrationId = registration.Id, PersonId = staff, Role = RegistrationRole.Staff });
         if (!await registrationDao.InsertNewAsync(registration, edition.Code, actors)) throw AlreadyRegistered();
         return ToDto(registration);
     }
@@ -109,7 +121,7 @@ public class RegistrationService(IRegistrationDao registrationDao, IConsentRecor
         return outcomes;
     }
 
-    private async Task<(ReviewDto Review, Registration Registration)> SubmitWithoutEmailAsync(Guid callerPersonId, Guid registrationId)
+    private async Task<(ReviewDto Review, Registration Registration)> SubmitWithoutEmailAsync(Guid callerPersonId, Guid registrationId, Guid? staffPersonId = null)
     {
         var registration = await RequireEditableAsync(callerPersonId, registrationId);
         var review = await BuildReviewAsync(callerPersonId, registration);
@@ -121,11 +133,12 @@ public class RegistrationService(IRegistrationDao registrationDao, IConsentRecor
         registration.State = await editionDao.IsCapabilityEnabledAsync(registration.EditionId, Capability.PaidRegistration)
             ? RegistrationState.Submitted
             : RegistrationState.Confirmed;
-        await registrationDao.TransitionAsync(registration, from, null, callerPersonId);
+        await registrationDao.TransitionAsync(registration, from, staffPersonId is null ? null : "Registered at the desk", staffPersonId ?? callerPersonId);
         await auditPublisher.PublishAsync(new EntityAuditEvent
         {
             EntityType = nameof(Registration), RecordId = registration.Id.ToString(), DisplayName = registration.Reference,
-            Action = "registration.submitted", EditionId = registration.EditionId
+            Action = staffPersonId is null ? "registration.submitted" : "registration.submitted_at_desk", EditionId = registration.EditionId,
+            Detail = staffPersonId is null ? null : new { registrantPersonId = callerPersonId, staffPersonId }
         });
         review.State = registration.State;
         return (review, registration);
@@ -212,7 +225,7 @@ public class ConsentService(IConsentRecordDao consentDao, IRegistrationDao regis
         return (await consentDao.RetrieveCurrentAsync(registrationId)).Select(ToDto).ToList();
     }
 
-    public async Task<ConsentDto> RecordAsync(Guid callerPersonId, Guid registrationId, ConsentKind kind, bool accepted)
+    public async Task<ConsentDto> RecordAsync(Guid callerPersonId, Guid registrationId, ConsentKind kind, bool accepted, ConsentCapture? capturedVia = null)
     {
         var registration = await RequireAsync(callerPersonId, registrationId);
         if (!RegistrationRules.Editable(registration.State))
@@ -230,12 +243,12 @@ public class ConsentService(IConsentRecordDao consentDao, IRegistrationDao regis
         var record = await InsertOrThrowAsync(new ConsentRecord
         {
             Id = Guid.NewGuid(), RegistrationId = registrationId, PersonId = registration.PersonId, Kind = kind, Accepted = accepted,
-            DocumentId = documentId, DocumentVersion = policy?.Version ?? 0, AnsweredBy = callerPersonId
+            DocumentId = documentId, DocumentVersion = policy?.Version ?? 0, AnsweredBy = callerPersonId, CapturedVia = capturedVia
         });
         await auditPublisher.PublishAsync(new EntityAuditEvent
         {
             EntityType = nameof(ConsentRecord), RecordId = record.Id.ToString(), DisplayName = documentId, Action = "consent.recorded",
-            EditionId = registration.EditionId, Detail = new { registrationId, kind = kind.ToString(), accepted }
+            EditionId = registration.EditionId, Detail = new { registrationId, kind = kind.ToString(), accepted, capturedVia = capturedVia?.ToString() }
         });
         return ToDto(record);
     }
@@ -305,7 +318,7 @@ public class StaffRegistrationService(IRegistrationDao registrationDao, IHealthD
             },
             HasHealthFlags = includeHealthFlags ? (await healthDao.RetrieveForRegistrationAsync(r.Id))?.HasFlags ?? false : null,
             Actors = d.Actors.Select(a => new StaffActorDto { PersonId = a.PersonId, Name = a.Name, Role = a.Role }).ToList(),
-            Consents = consents.OrderBy(c => c.Kind).Select(c => new StaffConsentDto { Kind = c.Kind, Accepted = c.Accepted, DocumentVersion = c.DocumentVersion, At = c.DateCreated }).ToList(),
+            Consents = consents.OrderBy(c => c.Kind).Select(c => new StaffConsentDto { Kind = c.Kind, Accepted = c.Accepted, DocumentVersion = c.DocumentVersion, At = c.DateCreated, CapturedVia = c.CapturedVia }).ToList(),
             EmergencyContacts = contacts.Select(c => new StaffEmergencyContactDto { FullName = c.FullName, Relationship = c.Relationship }).ToList(),
             History = d.History.Select(h => new StaffHistoryDto { From = h.FromState, To = h.ToState, Actor = h.ActorName, Reason = h.Reason, At = h.At }).ToList(),
             Cancellable = RegistrationRules.Cancellable(r.State)

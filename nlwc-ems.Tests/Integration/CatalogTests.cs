@@ -51,7 +51,7 @@ public sealed class CatalogTests(TestApp app)
 
         edition.GetProperty("stage").GetString().Should().Be("Draft");
         edition.GetProperty("days").GetArrayLength().Should().Be(3);
-        edition.GetProperty("capabilities").EnumerateArray().Should().HaveCount(6).And.OnlyContain(c => !c.GetProperty("enabled").GetBoolean());
+        edition.GetProperty("capabilities").EnumerateArray().Should().HaveCount(7).And.OnlyContain(c => !c.GetProperty("enabled").GetBoolean());
         edition.GetProperty("ageReferenceDate").GetString().Should().Be("2026-12-21");   // defaults to the first day
 
         (await h.Send(HttpMethod.Get, "/api/v1/public/edition/bb-a1b2")).StatusCode.Should().Be(HttpStatusCode.NotFound);   // drafts are never public

@@ -66,6 +66,9 @@ public class ConsentRecord : BaseEntity
 
     /// <summary>Who answered: the guardian for a child, or the person themself.</summary>
     public Guid AnsweredBy { get; set; }
+
+    /// <summary>Set when staff recorded the answer at the registration desk (the staff account is in <c>CreatedBy</c>); null online.</summary>
+    public ConsentCapture? CapturedVia { get; set; }
 }
 
 /// <summary>Restricted. The answers are encrypted at rest; <see cref="HasFlags"/> is the only part broad roles may see.</summary>

@@ -100,6 +100,21 @@ public interface IAccountDao : IBaseDao<Account>
     Task InsertGoogleAccountAsync(Person person, Account account, VerifiedContact verifiedContact);
 }
 
+/// <summary>Email and phone contacts. A (kind, value) pair belongs to at most one person.</summary>
+public interface IVerifiedContactDao : IBaseDao<VerifiedContact>
+{
+    Task<bool> ExistsAsync(ContactKind kind, string value);
+
+    /// <summary>The person's email contact, verified or not, or null.</summary>
+    Task<VerifiedContact?> RetrieveEmailAsync(Guid personId);
+}
+
+/// <summary>Runs work that spans several DAOs as one transaction. DAOs that open their own transaction join it.</summary>
+public interface IUnitOfWork
+{
+    Task<T> RunAsync<T>(Func<Task<T>> work);
+}
+
 public interface IEmailVerificationDao : IBaseDao<EmailVerification>
 {
     /// <summary>Uses the token once: marks it used and the account's email contact verified, in one transaction.

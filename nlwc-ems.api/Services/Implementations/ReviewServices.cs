@@ -140,7 +140,8 @@ public class CampReviewService(ICampDecisionDao decisionDao, IRegistrationDao re
 }
 
 public class RegistrationNotifier(IRegistrationDao registrationDao, IPersonDao personDao, IAccountDao accountDao, IEditionDao editionDao,
-    ICampDecisionDao campDecisionDao, IEmergencyContactDao contactDao, IEmailService email, IOptions<MailgunOptions> options, ILogger<RegistrationNotifier> logger) : IRegistrationNotifier
+    ICampDecisionDao campDecisionDao, IEmergencyContactDao contactDao, IVerifiedContactDao verifiedContactDao, IEmailService email, IOptions<MailgunOptions> options,
+    ILogger<RegistrationNotifier> logger) : IRegistrationNotifier
 {
     // A List, not an array: on C# 14 an array's Contains binds to the span overload, which EF Core 9 cannot translate inside a query.
     private static readonly List<RegistrationState> Live = [RegistrationState.Submitted, RegistrationState.NeedsAction, RegistrationState.Confirmed, RegistrationState.Completed];
@@ -169,10 +170,11 @@ public class RegistrationNotifier(IRegistrationDao registrationDao, IPersonDao p
             logger.LogInformation("No confirmation email template for the programme of registration {Registration}; nothing sent.", registration.Reference);
             return new(false, "This programme has no confirmation email yet.");
         }
-        var account = await accountDao.RetrieveByPersonIdAsync(guardianPersonId);
+        // A parent registered at the desk may have no account, only the email address they gave there.
+        var address = (await accountDao.RetrieveByPersonIdAsync(guardianPersonId))?.Email ?? (await verifiedContactDao.RetrieveEmailAsync(guardianPersonId))?.Value;
         var guardian = await personDao.RetrieveByIdAsync(guardianPersonId);
         var edition = await editionDao.RetrieveByIdAsync(registration.EditionId);
-        if (account is null || guardian is null || edition is null) return new(false, "The parent or guardian has no account email to send to.");
+        if (address is null || guardian is null || edition is null) return new(false, "The parent or guardian has no email address to send to.");
 
         // Every child this guardian has registered for the event, so a second child's email lists both.
         var camp = (await campDecisionDao.RetrieveQueueAsync(edition.Id)).ToDictionary(r => r.RegistrationId);
@@ -196,8 +198,8 @@ public class RegistrationNotifier(IRegistrationDao registrationDao, IPersonDao p
             new ConfirmationEdition(edition.Name, edition.StartsOn, edition.EndsOn, venue?.Name, venue?.Address,
                 edition.PickupWindowStart, edition.PickupWindowEnd),
             children, options.Value.WebBaseUrl, pickupPersons);
-        var sent = await email.SendEmailAsync(new Mailer(account.Email, guardian.GivenName), null, RegistrationConfirmationEmail.Subject(edition.Name), html);
-        return sent ? new(true, $"Confirmation email sent to {account.Email}.") : new(false, "The email was not sent. Check that Mailgun is set up on the server (domain, API key, sender) and see the API log for the reason.");
+        var sent = await email.SendEmailAsync(new Mailer(address, guardian.GivenName), null, RegistrationConfirmationEmail.Subject(edition.Name), html);
+        return sent ? new(true, $"Confirmation email sent to {address}.") : new(false, "The email was not sent. Check that Mailgun is set up on the server (domain, API key, sender) and see the API log for the reason.");
     }
 
     private static (string Label, bool Pending) Status(Registration r, CampQueueRow? camp)

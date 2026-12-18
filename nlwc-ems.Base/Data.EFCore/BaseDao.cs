@@ -76,6 +76,10 @@ public abstract class BaseDao<TContext, T>(
 
         // Entry(...).State = Modified (not Set<T>().Update(...)) so only the root is marked dirty and an
         // eagerly-loaded navigation graph isn't over-marked.
+        // An earlier write in the same unit of work may still track another instance of this row (reads are no-tracking,
+        // so `item` is a fresh copy): let go of it, or attaching `item` would collide with it.
+        var stale = DbContext.ChangeTracker.Entries<T>().FirstOrDefault(e => e.Entity.Id == item.Id && !ReferenceEquals(e.Entity, item));
+        if (stale is not null) stale.State = EntityState.Detached;
         DbContext.Entry(item).State = EntityState.Modified;
         await DbContext.SaveChangesAsync();
 
@@ -104,9 +108,16 @@ public abstract class BaseDao<TContext, T>(
     }
 
     /// <summary>Runs several writes as one unit. Goes through the execution strategy so it stays correct if a
-    /// retrying strategy is ever enabled; the work may call this DAO's own insert/update methods.</summary>
+    /// retrying strategy is ever enabled; the work may call this DAO's own insert/update methods.
+    /// Inside a caller's transaction (a unit of work spanning several DAOs) it joins that one instead, so everything commits
+    /// or rolls back together.</summary>
     protected async Task InTransactionAsync(Func<Task> work)
     {
+        if (DbContext.Database.CurrentTransaction is not null)
+        {
+            await work();
+            return;
+        }
         var strategy = DbContext.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {

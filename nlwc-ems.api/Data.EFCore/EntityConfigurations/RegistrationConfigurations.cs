@@ -71,6 +71,7 @@ public class ConsentRecordConfiguration : IEntityTypeConfiguration<ConsentRecord
         builder.ConfigureBase("consent_records");
         builder.Property(c => c.Kind).HasConversion<string>().HasMaxLength(30);
         builder.Property(c => c.DocumentId).IsRequired().HasMaxLength(60);
+        builder.Property(c => c.CapturedVia).HasConversion<string>().HasMaxLength(20);
         builder.HasIndex(c => new { c.RegistrationId, c.Kind, c.DateCreated });
         builder.HasOne<Registration>().WithMany().HasForeignKey(c => c.RegistrationId);
         builder.HasOne<Person>().WithMany().HasForeignKey(c => c.PersonId);

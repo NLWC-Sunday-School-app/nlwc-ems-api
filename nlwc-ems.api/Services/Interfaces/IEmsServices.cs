@@ -171,14 +171,22 @@ public interface IRegistrationService : IBaseService<Registration>
     /// <summary>Submits each registration in turn, then sends one confirmation email that lists every child registered for the edition.</summary>
     Task<IReadOnlyList<SubmitOutcomeDto>> SubmitManyAsync(Guid callerPersonId, IReadOnlyList<Guid> registrationIds);
     Task CancelAsync(Guid callerPersonId, Guid registrationId, string reason);
+
+    /// <summary>The registration desk: the same rules as <see cref="CreateAsync"/> with <paramref name="registrantPersonId"/> as the
+    /// registrant, except the registration window, which the desk checks itself. The staff member is recorded as an actor.</summary>
+    Task<RegistrationDto> CreateAtDeskAsync(Guid staffPersonId, Guid registrantPersonId, CreateRegistrationRequest request);
+
+    /// <summary>Submits a desk registration without sending email; the history records the staff member.</summary>
+    Task<ReviewDto> SubmitAtDeskAsync(Guid staffPersonId, Guid registrantPersonId, Guid registrationId);
 }
 
 public interface IConsentService : IBaseService<ConsentRecord>
 {
     Task<IReadOnlyList<ConsentDto>> ListAsync(Guid callerPersonId, Guid registrationId);
 
-    /// <summary>Appends a new answer (consents are never edited in place).</summary>
-    Task<ConsentDto> RecordAsync(Guid callerPersonId, Guid registrationId, ConsentKind kind, bool accepted);
+    /// <summary>Appends a new answer (consents are never edited in place).
+    /// <paramref name="capturedVia"/> is set when staff record the answer at the registration desk.</summary>
+    Task<ConsentDto> RecordAsync(Guid callerPersonId, Guid registrationId, ConsentKind kind, bool accepted, ConsentCapture? capturedVia = null);
 }
 
 public interface IHealthService : IBaseService<HealthDisclosure>
@@ -223,6 +231,16 @@ public interface IRegistrationNotifier
 }
 
 public record ConfirmationSendResult(bool Sent, string Message);
+
+/// <summary>The on-site registration desk. The controller checks permissions against the edition.</summary>
+public interface IDeskService
+{
+    /// <summary>The adult, their dependants and emergency contacts, with any live registration each already has for the edition.</summary>
+    Task<DeskFamilyDto> GetFamilyAsync(Guid editionId, Guid personId);
+
+    /// <summary>Registers the party in one transaction, then sends the confirmation email (never failing the registration over it).</summary>
+    Task<DeskRegistrationResultDto> RegisterAsync(Guid staffPersonId, DeskRegistrationRequest request);
+}
 
 public interface IStaffPeopleService : IBaseService<PersonRelationship>
 {

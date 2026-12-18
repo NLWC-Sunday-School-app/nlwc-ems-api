@@ -18,7 +18,11 @@ public enum RegistrationWindow { NotOpen, Open, Closed }
 
 public enum EditionLiveState { NotLive, Live, Completed }
 
-public enum Capability { Accommodation, DailyCheckin, CampReview, StudioRequests, ParentForum, PaidRegistration }
+/// <summary><see cref="OnsiteRegistration"/> lets staff register walk-ins at the desk on event day, after online registration has closed.</summary>
+public enum Capability { Accommodation, DailyCheckin, CampReview, StudioRequests, ParentForum, PaidRegistration, OnsiteRegistration }
+
+/// <summary>How a consent taken at the registration desk was given. Online answers leave it null.</summary>
+public enum ConsentCapture { Verbal, Paper }
 
 public enum ParticipationMode { Day, Camp, Online }
 

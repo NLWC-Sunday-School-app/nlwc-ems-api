@@ -608,6 +608,11 @@ namespace nlwc.ems.Data.EFCore.Migrations
                         .HasColumnType("char(36)")
                         .HasColumnName("answered_by");
 
+                    b.Property<string>("CapturedVia")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("captured_via");
+
                     b.Property<string>("CreatedBy")
                         .HasMaxLength(50)
                         .HasColumnType("varchar(50)")

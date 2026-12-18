@@ -171,7 +171,16 @@ public class StaffPersonDto
 
 public class StaffActorDto { public Guid PersonId { get; set; } public string Name { get; set; } = string.Empty; public RegistrationRole Role { get; set; } }
 
-public class StaffConsentDto { public ConsentKind Kind { get; set; } public bool Accepted { get; set; } public int DocumentVersion { get; set; } public DateTime At { get; set; } }
+public class StaffConsentDto
+{
+    public ConsentKind Kind { get; set; }
+    public bool Accepted { get; set; }
+    public int DocumentVersion { get; set; }
+    public DateTime At { get; set; }
+
+    /// <summary>Set when staff recorded it at the registration desk.</summary>
+    public ConsentCapture? CapturedVia { get; set; }
+}
 
 /// <summary>Name and relationship only. The phone number stays encrypted and is not part of the staff view.</summary>
 public class StaffEmergencyContactDto { public string FullName { get; set; } = string.Empty; public string Relationship { get; set; } = string.Empty; }

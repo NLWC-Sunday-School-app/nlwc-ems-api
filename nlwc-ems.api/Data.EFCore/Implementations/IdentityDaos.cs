@@ -7,6 +7,42 @@ namespace nlwc.ems.Data.EFCore.Implementations;
 public class PersonDao(EmsDbContext dbContext, IHttpContextAccessor httpContextAccessor, IAuditEventPublisher auditEventPublisher)
     : BaseDao<EmsDbContext, Person>(dbContext, httpContextAccessor, auditEventPublisher), IPersonDao;
 
+public class VerifiedContactDao(EmsDbContext dbContext, IHttpContextAccessor httpContextAccessor, IAuditEventPublisher auditEventPublisher)
+    : BaseDao<EmsDbContext, VerifiedContact>(dbContext, httpContextAccessor, auditEventPublisher), IVerifiedContactDao
+{
+    public Task<bool> ExistsAsync(ContactKind kind, string value) => Query().AnyAsync(c => c.Kind == kind && c.Value == value);
+
+    public Task<VerifiedContact?> RetrieveEmailAsync(Guid personId)
+        => Query().Where(c => c.PersonId == personId && c.Kind == ContactKind.Email).OrderByDescending(c => c.VerifiedAt != null).ThenBy(c => c.DateCreated)
+            .FirstOrDefaultAsync();
+}
+
+/// <summary>One transaction around work that spans several DAOs; <c>BaseDao.InTransactionAsync</c> and the audit append join it.</summary>
+public class UnitOfWork(EmsDbContext dbContext) : IUnitOfWork
+{
+    public async Task<T> RunAsync<T>(Func<Task<T>> work)
+    {
+        if (dbContext.Database.CurrentTransaction is not null) return await work();
+        var strategy = dbContext.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
+            try
+            {
+                var result = await work();
+                await transaction.CommitAsync();
+                return result;
+            }
+            catch
+            {
+                // Entities from the failed attempt must not be saved by a later SaveChanges in the same request.
+                dbContext.ChangeTracker.Clear();
+                throw;
+            }
+        });
+    }
+}
+
 public class AccountDao(EmsDbContext dbContext, IHttpContextAccessor httpContextAccessor, IAuditEventPublisher auditEventPublisher)
     : BaseDao<EmsDbContext, Account>(dbContext, httpContextAccessor, auditEventPublisher), IAccountDao
 {

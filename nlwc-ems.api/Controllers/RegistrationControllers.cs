@@ -170,3 +170,30 @@ public class StaffRegistrationController(IStaffRegistrationService staffService)
         return Ok(ApiResponse<HealthDto?>.Ok(await staffService.RevealHealthAsync(User.GetAccountId(), id, reason)));
     }
 }
+
+/// <summary>The on-site registration desk: staff register a walk-in party on behalf of the adult who is present.
+/// Needs <c>registrations:edit</c> for the edition, and <c>people:edit</c> to register (it can create people).</summary>
+[ApiController]
+[Authorize]
+[Route("api/v1/admin/registration/desk")]
+public class StaffDeskController(IDeskService deskService) : ControllerBase
+{
+    private ObjectResult Denied(string code, Guid editionId)
+        => StatusCode(StatusCodes.Status403Forbidden, ApiResponse.Fail("You do not have permission to do this.", User.DenialCode([code], editionId)));
+
+    [HttpGet("family/{personId:guid}")]
+    public async Task<ActionResult<ApiResponse<DeskFamilyDto>>> Family(Guid personId, [FromQuery] Guid editionId)
+    {
+        if (!User.HasPermissionWithMfa(EmsPermissions.Registrations.Edit, editionId)) return Denied(EmsPermissions.Registrations.Edit, editionId);
+        return Ok(ApiResponse<DeskFamilyDto>.Ok(await deskService.GetFamilyAsync(editionId, personId)));
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<ApiResponse<DeskRegistrationResultDto>>> Register([FromBody] DeskRegistrationRequest request)
+    {
+        var editionId = request.EditionId!.Value;
+        foreach (var code in new[] { EmsPermissions.Registrations.Edit, EmsPermissions.People.Edit })
+            if (!User.HasPermissionWithMfa(code, editionId)) return Denied(code, editionId);
+        return StatusCode(StatusCodes.Status201Created, ApiResponse<DeskRegistrationResultDto>.Ok(await deskService.RegisterAsync(User.GetPersonId(), request)));
+    }
+}

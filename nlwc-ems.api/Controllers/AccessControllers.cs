@@ -84,6 +84,20 @@ public class RoleGrantController(IRoleGrantService grantService) : BaseApiContro
     }
 }
 
+/// <summary>Every account that can sign in, staff or not. Shows emails, so it needs the staff permission, not the people one.</summary>
+[ApiController]
+[Route("api/v1/admin/account")]
+public class StaffAccountController(IStaffAccountService accountService) : ControllerBase
+{
+    private const int MaxPageSize = 100;
+
+    [HttpGet]
+    [RequirePermission(EmsPermissions.Staff.View)]
+    public async Task<ActionResult<ApiResponse<PagerEntity<StaffAccountDto>>>> Search(
+        [FromQuery] string? q, [FromQuery] bool staffOnly = false, [FromQuery] int page = 0, [FromQuery] int max = 25)
+        => Ok(ApiResponse<PagerEntity<StaffAccountDto>>.Ok(await accountService.SearchAsync(q, staffOnly, Math.Max(page, 0), Math.Clamp(max, 1, MaxPageSize))));
+}
+
 [ApiController]
 [Route("api/v1/[controller]")]
 public class AuditController(IAuditService auditService) : ControllerBase

@@ -7,6 +7,25 @@ public interface IPersonDao : IBaseDao<Person>;
 
 public record AccountWithPerson(Account Account, Person Person);
 
+/// <summary>One sign-in account for the staff list: who it is, how it signs in, and the roles it holds now.</summary>
+public class StaffAccountRow
+{
+    public Guid AccountId { get; set; }
+    public Guid PersonId { get; set; }
+    public string Email { get; set; } = string.Empty;
+    public string GivenName { get; set; } = string.Empty;
+    public string FamilyName { get; set; } = string.Empty;
+    public BaseStatus Status { get; set; }
+    public DateTime DateCreated { get; set; }
+    public bool HasPassword { get; set; }
+    public bool HasGoogle { get; set; }
+    public bool EmailVerified { get; set; }
+    public bool MfaEnabled { get; set; }
+    public DateTime? LockedUntil { get; set; }
+    public DateTime? LastSeenAt { get; set; }
+    public List<string> Roles { get; set; } = [];
+}
+
 public interface IAccountDao : IBaseDao<Account>
 {
     Task<Account?> RetrieveByEmailAsync(string email);
@@ -17,6 +36,9 @@ public interface IAccountDao : IBaseDao<Account>
 
     /// <summary>The account with its person's name, for staff pickers.</summary>
     Task<AccountWithPerson?> RetrieveWithPersonByEmailAsync(string email);
+
+    /// <summary>Every account, newest first, matched on name or email. <paramref name="staffOnly"/> keeps those with an active role grant.</summary>
+    Task<PagerEntity<StaffAccountRow>> SearchAsync(string? text, bool staffOnly, int page, int max);
 
     /// <summary>The person, their account, the unverified email contact and its verification token, in one transaction.</summary>
     Task InsertWithPersonAsync(Person person, Account account, VerifiedContact contact, EmailVerification verification);

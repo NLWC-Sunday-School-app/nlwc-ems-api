@@ -23,6 +23,44 @@ public class AccountDao(EmsDbContext dbContext, IHttpContextAccessor httpContext
         return found is null ? null : new AccountWithPerson(found.Account, found.Person);
     }
 
+    public async Task<PagerEntity<StaffAccountRow>> SearchAsync(string? text, bool staffOnly, int page, int max)
+    {
+        var now = DateTime.UtcNow;
+        var activeGrants = DbContext.Set<RoleGrant>().AsNoTracking().Where(g => g.RevokedAt == null && (g.ExpiresAt == null || g.ExpiresAt > now));
+        var query = from a in DbContext.Set<Account>().AsNoTracking()
+                    join p in DbContext.Set<Person>().AsNoTracking() on a.PersonId equals p.Id
+                    select new { a, p };
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            var pattern = $"%{text.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
+            query = query.Where(x => EF.Functions.Like(x.p.GivenName + " " + x.p.FamilyName, pattern) || EF.Functions.Like(x.a.Email, pattern));
+        }
+        if (staffOnly) query = query.Where(x => activeGrants.Any(g => g.AccountId == x.a.Id));
+
+        var count = await query.CountAsync();
+        var rows = await query.OrderByDescending(x => x.a.DateCreated).ThenBy(x => x.a.Id).Skip(page * max).Take(max)
+            .Select(x => new StaffAccountRow
+            {
+                AccountId = x.a.Id, PersonId = x.p.Id, Email = x.a.Email, GivenName = x.p.GivenName, FamilyName = x.p.FamilyName,
+                Status = x.a.Status, DateCreated = x.a.DateCreated, HasPassword = x.a.PasswordHash != null, HasGoogle = x.a.GoogleSub != null,
+                LockedUntil = x.a.LockedUntil,
+                EmailVerified = DbContext.Set<VerifiedContact>().Any(c => c.PersonId == x.a.PersonId && c.Kind == ContactKind.Email && c.Value == x.a.Email && c.VerifiedAt != null),
+                MfaEnabled = DbContext.Set<MfaFactor>().Any(f => f.AccountId == x.a.Id && f.ConfirmedAt != null),
+                LastSeenAt = DbContext.Set<AuthSession>().Where(s => s.AccountId == x.a.Id).Max(s => (DateTime?)s.LastSeenAt)
+            }).ToListAsync();
+
+        // Roles in a second query: a collection inside a paged projection is easy for the provider to get wrong.
+        var ids = rows.Select(r => r.AccountId).ToList();
+        var held = await (from g in activeGrants
+                          join r in DbContext.Set<Role>().AsNoTracking() on g.RoleId equals r.Id
+                          where ids.Contains(g.AccountId)
+                          select new { g.AccountId, r.Name }).ToListAsync();
+        var byAccount = held.GroupBy(h => h.AccountId).ToDictionary(g => g.Key, g => g.Select(h => h.Name).Distinct().Order().ToList());
+        foreach (var row in rows) row.Roles = byAccount.GetValueOrDefault(row.AccountId) ?? [];
+
+        return new PagerEntity<StaffAccountRow> { Page = page, Max = max, Count = count, Data = rows };
+    }
+
     public Task<bool> EmailExistsAsync(string email) => DbContext.Set<Account>().AnyAsync(a => a.Email == email);
 
     public Task InsertWithPersonAsync(Person person, Account account, VerifiedContact contact, EmailVerification verification)

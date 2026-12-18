@@ -55,6 +55,26 @@ public class RoleGrantService(IRoleGrantDao grantDao, IRoleDao roleDao, IAccount
     }
 }
 
+public class StaffAccountService(IAccountDao accountDao) : IStaffAccountService
+{
+    public async Task<PagerEntity<StaffAccountDto>> SearchAsync(string? text, bool staffOnly, int page, int max)
+    {
+        var rows = await accountDao.SearchAsync(text, staffOnly, page, max);
+        var now = DateTime.UtcNow;
+        return new PagerEntity<StaffAccountDto>
+        {
+            Page = rows.Page, Max = rows.Max, Count = rows.Count,
+            Data = rows.Data.Select(r => new StaffAccountDto
+            {
+                AccountId = r.AccountId, PersonId = r.PersonId, Email = r.Email, GivenName = r.GivenName, FamilyName = r.FamilyName,
+                Status = r.Status, Locked = r.LockedUntil > now, LockedUntil = r.LockedUntil > now ? r.LockedUntil : null,
+                HasPassword = r.HasPassword, HasGoogle = r.HasGoogle, EmailVerified = r.EmailVerified, MfaEnabled = r.MfaEnabled,
+                DateCreated = r.DateCreated, LastSeenAt = r.LastSeenAt, Roles = r.Roles
+            }).ToList()
+        };
+    }
+}
+
 public class AuditService(IAuditEventDao auditDao) : IAuditService
 {
     public Task<PagerEntity<AuditEvent>> RetrievePagedAsync(int page, int max, string? action) => auditDao.RetrievePagedAsync(page, max, action);

@@ -48,6 +48,31 @@ public class StaffLookupDto
     public string FamilyName { get; set; } = string.Empty;
 }
 
+/// <summary>A sign-in account as the staff list shows it. No password or MFA secret, only whether one is set.</summary>
+public class StaffAccountDto
+{
+    public Guid AccountId { get; set; }
+    public Guid PersonId { get; set; }
+    public string Email { get; set; } = string.Empty;
+    public string GivenName { get; set; } = string.Empty;
+    public string FamilyName { get; set; } = string.Empty;
+
+    /// <summary>Inactive means disabled.</summary>
+    public BaseStatus Status { get; set; }
+
+    public bool Locked { get; set; }
+    public DateTime? LockedUntil { get; set; }
+    public bool HasPassword { get; set; }
+    public bool HasGoogle { get; set; }
+    public bool EmailVerified { get; set; }
+    public bool MfaEnabled { get; set; }
+    public DateTime DateCreated { get; set; }
+    public DateTime? LastSeenAt { get; set; }
+
+    /// <summary>Names of the roles held through active grants, church-wide or for any edition.</summary>
+    public IReadOnlyList<string> Roles { get; set; } = [];
+}
+
 public class EmailTestRequest
 {
     [Required, EmailAddress, MaxLength(254)]

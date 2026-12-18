@@ -54,6 +54,12 @@ public interface IRoleService : IBaseService<Role>
     Task<Role?> RetrieveByKeyAsync(string key);
 }
 
+/// <summary>The list of every sign-in account, for staff.</summary>
+public interface IStaffAccountService
+{
+    Task<PagerEntity<StaffAccountDto>> SearchAsync(string? text, bool staffOnly, int page, int max);
+}
+
 public interface IRoleGrantService : IBaseService<RoleGrant>
 {
     /// <summary>The expanded permission codes for an account's active grants: <c>health:full</c> yields <c>health:full</c>,

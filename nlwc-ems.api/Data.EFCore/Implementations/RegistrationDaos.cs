@@ -97,6 +97,12 @@ public class RegistrationDao(EmsDbContext dbContext, IHttpContextAccessor httpCo
             ByState = await all.GroupBy(r => r.State).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N),
             ByMode = await live.GroupBy(r => r.ParticipationMode).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N),
             ByAgeBand = await live.Where(r => r.AgeBand != null).GroupBy(r => r.AgeBand!).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N),
+            ByAgeAndGender = await (from r in live
+                                    join p in DbContext.Set<Person>().AsNoTracking() on r.PersonId equals p.Id
+                                    where r.AgeOnReferenceDate != null
+                                    group r by new { r.ParticipationMode, Age = r.AgeOnReferenceDate!.Value, p.Gender } into g
+                                    orderby g.Key.ParticipationMode, g.Key.Age
+                                    select new AgeGenderCount { Mode = g.Key.ParticipationMode, Age = g.Key.Age, Gender = g.Key.Gender, Count = g.Count() }).ToListAsync(),
             StaleDrafts = await all.CountAsync(r => r.State == RegistrationState.Draft && r.DateModified < staleBefore)
         };
     }

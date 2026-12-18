@@ -201,6 +201,9 @@ public class StaffDashboardDto
     public Dictionary<ParticipationMode, int> ByMode { get; set; } = [];
     public Dictionary<string, int> ByAgeBand { get; set; } = [];
 
+    /// <summary>Live registrations counted by mode, exact age on the reference date and gender, for the age table.</summary>
+    public List<AgeGenderCount> ByAgeAndGender { get; set; } = [];
+
     /// <summary>Things a person should look at: registrations that need action, and drafts untouched for a week.</summary>
     public int NeedsAction { get; set; }
     public int StaleDrafts { get; set; }

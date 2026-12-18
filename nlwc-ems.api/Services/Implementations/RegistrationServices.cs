@@ -330,7 +330,7 @@ public class StaffRegistrationService(IRegistrationDao registrationDao, IHealthD
         var stats = await registrationDao.RetrieveStaffStatsAsync(editionId, DateTime.UtcNow.AddDays(-7));
         return new StaffDashboardDto
         {
-            Total = stats.ByState.Values.Sum(), ByState = stats.ByState, ByMode = stats.ByMode, ByAgeBand = stats.ByAgeBand,
+            Total = stats.ByState.Values.Sum(), ByState = stats.ByState, ByMode = stats.ByMode, ByAgeBand = stats.ByAgeBand, ByAgeAndGender = stats.ByAgeAndGender,
             NeedsAction = stats.ByState.GetValueOrDefault(RegistrationState.NeedsAction), StaleDrafts = stats.StaleDrafts
         };
     }

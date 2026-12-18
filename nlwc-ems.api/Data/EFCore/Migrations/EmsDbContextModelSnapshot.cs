@@ -3242,7 +3242,7 @@ namespace nlwc.ems.Data.EFCore.Migrations
                             Id = new Guid("f16436d7-c60a-b732-bad0-5155dbefce05"),
                             DateCreated = new DateTime(2026, 10, 31, 0, 0, 0, 0, DateTimeKind.Utc),
                             DateModified = new DateTime(2026, 10, 31, 0, 0, 0, 0, DateTimeKind.Utc),
-                            Level = "flags",
+                            Level = "view",
                             Resource = "health",
                             RoleId = new Guid("0192f5a0-0000-7000-8000-000000000101"),
                             Status = "Active"

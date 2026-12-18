@@ -319,7 +319,17 @@ public class StaffRegistrationStats
     public Dictionary<RegistrationState, int> ByState { get; set; } = [];
     public Dictionary<ParticipationMode, int> ByMode { get; set; } = [];
     public Dictionary<string, int> ByAgeBand { get; set; } = [];
+    public List<AgeGenderCount> ByAgeAndGender { get; set; } = [];
     public int StaleDrafts { get; set; }
+}
+
+/// <summary>How many live registrations share one mode, one exact age on the reference date and one gender (null: not given).</summary>
+public class AgeGenderCount
+{
+    public ParticipationMode Mode { get; set; }
+    public int Age { get; set; }
+    public Gender? Gender { get; set; }
+    public int Count { get; set; }
 }
 
 public class StaffActorRow { public Guid PersonId { get; set; } public string Name { get; set; } = string.Empty; public RegistrationRole Role { get; set; } }

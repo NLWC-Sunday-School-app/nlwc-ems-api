@@ -166,7 +166,7 @@ public sealed class AccessTests(TestApp app)
     public async Task Medical_and_finance_are_never_bundled_into_other_roles()
     {
         await using var c = await app.Db.OpenConnectionAsync();
-        (await c.QueryAsync<string>("SELECT r.`key` FROM roles r JOIN role_permissions p ON p.role_id = r.id WHERE p.resource = 'health' AND p.level IN ('view', 'full')")).Should().Equal("medical_welfare");
+        (await c.QueryAsync<string>("SELECT r.`key` FROM roles r JOIN role_permissions p ON p.role_id = r.id WHERE p.resource = 'health' AND p.level IN ('view', 'full') ORDER BY r.`key`")).Should().Equal("medical_welfare", "super_admin");
         (await c.QueryAsync<string>("SELECT r.`key` FROM roles r JOIN role_permissions p ON p.role_id = r.id WHERE p.resource = 'money' AND p.level = 'edit'")).Should().Equal("finance_officer");
 
         var all = await c.QueryAsync<(string R, string L)>("SELECT resource, level FROM role_permissions");

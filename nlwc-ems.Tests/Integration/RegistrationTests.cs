@@ -521,6 +521,27 @@ public sealed class RegistrationTests(TestApp app)
     }
 
     [Fact]
+    public async Task The_dashboard_counts_each_exact_age_by_mode_and_gender()
+    {
+        var (edition, _) = await NewEdition();
+        var u = await h.NewUser();
+        var girlResponse = await h.Send(HttpMethod.Post, "/api/v1/dependant", u.Headers,
+            new { givenName = "Ada", familyName = "Obi", dateOfBirth = ElevenOnReference, gender = "Female", relationship = "Parent" });
+        girlResponse.StatusCode.Should().Be(HttpStatusCode.Created, await girlResponse.Content.ReadAsStringAsync());
+        var girl = (await Harness.Data(girlResponse)).GetProperty("id").GetGuid();
+        await Draft(u, edition, girl, "Camp");
+        await Draft(u, edition, await Kid(u, ElevenOnReference, "Femi"), "Camp");
+        await Draft(u, edition, await Kid(u, ElevenOnReference, "Seun"), "Camp");
+        await Draft(u, edition, await Kid(u, NineOnReference, "Tobi"), "Day");
+
+        var dash = await Harness.Data(await h.Send(HttpMethod.Get, $"/api/v1/admin/registration/dashboard?editionId={edition}", (await h.StaffWith("registration_officer")).Headers));
+        var rows = dash.GetProperty("byAgeAndGender").EnumerateArray()
+            .Select(r => (Mode: r.GetProperty("mode").GetString(), Age: r.GetProperty("age").GetInt32(), Gender: r.GetProperty("gender").GetString(), Count: r.GetProperty("count").GetInt32()))
+            .ToList();
+        rows.Should().BeEquivalentTo(new[] { ("Camp", 11, "Male", 2), ("Camp", 11, "Female", 1), ("Day", 9, "Male", 1) });
+    }
+
+    [Fact]
     public async Task Export_needs_a_reason_is_audited_and_never_carries_health_content()
     {
         var (edition, _, _) = await FlaggedRegistration();

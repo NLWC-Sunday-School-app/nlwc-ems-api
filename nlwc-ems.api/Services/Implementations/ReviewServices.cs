@@ -185,6 +185,31 @@ public class CampReviewService(ICampDecisionDao decisionDao, IRegistrationDao re
         return result;
     }
 
+    public async Task<CampResendResultDto> ResendApprovalEmailsAsync(Guid staffPersonId, Guid editionId, IReadOnlyCollection<Guid> registrationIds, string reason)
+    {
+        var ids = registrationIds.Distinct().ToList();
+        if (ids.Count == 0) throw new AppException("Choose at least one camp request.", code: "camp_none_selected");
+        var byId = (await decisionDao.RetrieveQueueAsync(editionId)).ToDictionary(r => r.RegistrationId);
+        if (ids.Any(id => !byId.ContainsKey(id)))
+            throw new AppException("Some of the selected requests are not in this event's camp list. Refresh the list and try again.", isConflict: true, code: "camp_not_reviewable");
+
+        var result = new CampResendResultDto();
+        var trimmed = reason.Trim();
+        foreach (var row in ids.Select(id => byId[id]))
+        {
+            if (row.Decision != CampDecisionKind.Approved) { result.NotApproved++; continue; }
+            var sent = await notifier.NotifyCampApprovedAsync(row.RegistrationId);
+            await auditPublisher.PublishAsync(new EntityAuditEvent
+            {
+                EntityType = nameof(Registration), RecordId = row.RegistrationId.ToString(), DisplayName = row.Reference, EditionId = editionId, Reason = trimmed,
+                Action = sent.Sent ? "camp.approval_email_resent" : "camp.approval_email_resend_failed", Detail = new { sent.Message }
+            });
+            if (sent.Sent) result.Sent++;
+            else result.Failed.Add(new CampEmailFailureDto { RegistrationId = row.RegistrationId, Name = $"{row.GivenName} {row.FamilyName}".Trim(), Message = sent.Message });
+        }
+        return result;
+    }
+
     private async Task<int> RequireCapacityAsync(Guid editionId)
     {
         var edition = await editionDao.RetrieveByIdAsync(editionId) ?? throw new NotFoundException("Edition not found.");

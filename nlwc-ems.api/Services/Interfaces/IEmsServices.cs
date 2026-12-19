@@ -276,6 +276,11 @@ public interface ICampReviewService : IBaseService<CampDecision>
     /// <summary>One decision for many requests of an edition, all or nothing: every request must be in the edition's camp queue, and
     /// approving must fit the places left. Requests that already hold this decision are left as they are.</summary>
     Task<CampBulkDecisionResultDto> DecideManyAsync(Guid staffPersonId, Guid editionId, IReadOnlyCollection<Guid> registrationIds, CampDecisionKind decision, string reason);
+
+    /// <summary>Sends the camp approval email again for requests that are approved now, for when the first one did not arrive or
+    /// did not go (Mailgun down or not configured). Others are counted, not emailed. Each attempt is audited with the reason.
+    /// Refused with <c>camp_not_reviewable</c> when a request is not in the edition's camp queue at all.</summary>
+    Task<CampResendResultDto> ResendApprovalEmailsAsync(Guid staffPersonId, Guid editionId, IReadOnlyCollection<Guid> registrationIds, string reason);
 }
 
 /// <summary>Child check-in and check-out at the gate, from the admin console. Walk-in children are checked in and out every event

@@ -263,6 +263,30 @@ public class CampBulkDecisionRequest
     [Required, MaxLength(500)] public string Reason { get; set; } = string.Empty;
 }
 
+public class CampResendRequest
+{
+    [Required] public Guid? EditionId { get; set; }
+    [Required, MinLength(1), MaxLength(100)] public List<Guid> RegistrationIds { get; set; } = [];
+    [Required, MaxLength(500)] public string Reason { get; set; } = string.Empty;
+}
+
+public class CampEmailFailureDto
+{
+    public Guid RegistrationId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+}
+
+public class CampResendResultDto
+{
+    /// <summary>Approval emails Mailgun accepted.</summary>
+    public int Sent { get; set; }
+    /// <summary>Selected requests that are not approved now, so no approval email is due.</summary>
+    public int NotApproved { get; set; }
+    /// <summary>Approved requests whose email did not go, with the reason for each.</summary>
+    public List<CampEmailFailureDto> Failed { get; set; } = [];
+}
+
 public class CampBulkDecisionResultDto
 {
     /// <summary>Requests that got the new decision.</summary>

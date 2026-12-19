@@ -109,4 +109,14 @@ public class StaffCampController(ICampReviewService campService, IStaffRegistrat
         var result = await campService.DecideManyAsync(User.GetPersonId(), editionId, request.RegistrationIds, request.Decision!.Value, request.Reason);
         return Ok(ApiResponse<CampBulkDecisionResultDto>.Ok(result, "Decisions recorded."));
     }
+
+    /// <summary>Sends the approval email again to the families of approved requests. Needs <c>registrations:edit</c> and a reason.</summary>
+    [HttpPost("approval-emails")]
+    public async Task<ActionResult<ApiResponse<CampResendResultDto>>> ResendApprovalEmails([FromBody] CampResendRequest request)
+    {
+        var editionId = request.EditionId!.Value;
+        if (!User.HasPermissionWithMfa(EmsPermissions.Registrations.Edit, editionId)) return Denied(EmsPermissions.Registrations.Edit, editionId);
+        var result = await campService.ResendApprovalEmailsAsync(User.GetPersonId(), editionId, request.RegistrationIds, request.Reason);
+        return Ok(ApiResponse<CampResendResultDto>.Ok(result, "Done."));
+    }
 }

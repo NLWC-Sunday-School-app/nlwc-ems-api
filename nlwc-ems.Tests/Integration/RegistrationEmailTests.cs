@@ -128,6 +128,40 @@ public sealed class RegistrationEmailTests(TestApp app)
         Approvals().Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task Staff_can_resend_the_approval_email_for_approved_requests_only()
+    {
+        var edition = await BootcampEdition();
+        var parent = await Guardian();
+        var dara = await SubmitChild(parent, edition, "Dara", "Camp", "2014-06-01");
+        var tolu = await SubmitChild(parent, edition, "Tolu", "Camp", "2014-07-01");
+        var officer = await h.StaffWith("registration_officer");
+        var auditor = await h.StaffWith("auditor");
+        (await h.Send(HttpMethod.Post, $"/api/v1/admin/camp/{dara}/decision", officer.Headers, new { decision = "Approved", reason = "Fit to camp" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        int Approvals() => SentTo(parent.Email).Count(m => m.Subject.StartsWith("Camp place confirmed: Dara"));
+        Approvals().Should().Be(1);
+
+        const string url = "/api/v1/admin/camp/approval-emails";
+        var body = new { editionId = edition, registrationIds = new[] { dara, tolu }, reason = "Mailgun was down" };
+        (await h.Send(HttpMethod.Post, url, auditor.Headers, body)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var resent = await h.Send(HttpMethod.Post, url, officer.Headers, body);
+        resent.StatusCode.Should().Be(HttpStatusCode.OK, await resent.Content.ReadAsStringAsync());
+        var result = await Harness.Data(resent);
+        result.GetProperty("sent").GetInt32().Should().Be(1);
+        result.GetProperty("notApproved").GetInt32().Should().Be(1);   // Tolu is still pending: nothing to confirm
+        result.GetProperty("failed").GetArrayLength().Should().Be(0);
+        Approvals().Should().Be(2);
+        SentTo(parent.Email).Should().NotContain(m => m.Subject.StartsWith("Camp place confirmed: Tolu"));
+
+        var stranger = await h.Send(HttpMethod.Post, url, officer.Headers, new { editionId = edition, registrationIds = new[] { Guid.NewGuid() }, reason = "x" });
+        stranger.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await Harness.Code(stranger)).Should().Be("camp_not_reviewable");
+
+        await using var c = await app.Db.OpenConnectionAsync();
+        (await c.ExecuteScalarAsync<int>("SELECT count(*) FROM audit_events WHERE action = 'camp.approval_email_resent' AND record_id = @id", new { id = dara.ToString() })).Should().Be(1);
+    }
+
     /// <summary>Registers one child and completes every step, without submitting. Returns the registration id.</summary>
     private async Task<Guid> PrepareChild(Staff parent, Guid edition, string name, string mode = "Day", string dob = "2017-05-01")
     {

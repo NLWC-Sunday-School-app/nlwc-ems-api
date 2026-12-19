@@ -6,8 +6,8 @@ using nlwc.ems.Services.Options;
 namespace nlwc.ems.Services.Messaging;
 
 /// <summary>Turns the app's named messages (<c>verify_email</c>, <c>account_exists</c>) into emails and sends them through <see cref="IEmailService"/>.
-/// With Mailgun not configured it only logs, so local development and CI never need a provider account.</summary>
-public class EmailTemplateMailer(IEmailService email, IOptions<MailgunOptions> options, IHostEnvironment environment, ILogger<EmailTemplateMailer> logger) : IMailer
+/// With email not configured it only logs, so local development and CI never need a provider account.</summary>
+public class EmailTemplateMailer(IEmailService email, IOptions<EmailOptions> options, IHostEnvironment environment, ILogger<EmailTemplateMailer> logger) : IMailer
 {
     public async Task SendAsync(string to, string template, IReadOnlyDictionary<string, string> data)
     {

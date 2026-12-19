@@ -142,7 +142,7 @@ public sealed class RegistrationEmailTests(TestApp app)
         Approvals().Should().Be(1);
 
         const string url = "/api/v1/admin/camp/approval-emails";
-        var body = new { editionId = edition, registrationIds = new[] { dara, tolu }, reason = "Mailgun was down" };
+        var body = new { editionId = edition, registrationIds = new[] { dara, tolu }, reason = "The email service was down" };
         (await h.Send(HttpMethod.Post, url, auditor.Headers, body)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
         var resent = await h.Send(HttpMethod.Post, url, officer.Headers, body);

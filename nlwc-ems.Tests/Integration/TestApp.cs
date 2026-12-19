@@ -85,8 +85,8 @@ public sealed class TestApp : IAsyncLifetime
         Environment.SetEnvironmentVariable("Security__DefaultAdminRole", "");   // off, so each test's staff hold exactly the roles it grants; see WithSettings
         Environment.SetEnvironmentVariable("Security__RequireSeparationOfDuties", "true");   // off by default; the rule itself is tested
         // Never send real email from tests, whatever the appsettings carry.
-        Environment.SetEnvironmentVariable("Mailgun__Domain", "");
-        Environment.SetEnvironmentVariable("Mailgun__ApiKey", "");
+        Environment.SetEnvironmentVariable("Email__ApiKey", "");
+        Environment.SetEnvironmentVariable("Email__FromAddress", "");
         Environment.SetEnvironmentVariable("Cors__AllowedOrigins__0", "http://localhost:3000");
         Environment.SetEnvironmentVariable("Google__ClientId", "test-client");
         Environment.SetEnvironmentVariable("Google__ClientSecret", "test-secret");

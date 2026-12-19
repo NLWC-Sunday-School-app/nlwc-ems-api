@@ -60,7 +60,7 @@ public static class CustodyRules
 public class CustodyService(IUnitOfWork unitOfWork, ICustodyDao custodyDao, IRegistrationDao registrationDao, IEditionDao editionDao,
     IPersonDao personDao, IAccountDao accountDao, IVerifiedContactDao contactDao, IGuardianAuthorizationDao guardianDao,
     IEmergencyContactDao emergencyContactDao, IAuthorizedCollectorDao collectorDao, IAccessLogDao accessLogDao, IFieldEncryptor encryptor,
-    IAuditEventPublisher auditPublisher, IEmailService email, IOptions<MailgunOptions> mailOptions, TimeProvider clock,
+    IAuditEventPublisher auditPublisher, IEmailService email, IOptions<EmailOptions> mailOptions, TimeProvider clock,
     ILogger<CustodyService> logger) : ICustodyService
 {
     public async Task<Guid> GetEditionIdAsync(Guid registrationId)

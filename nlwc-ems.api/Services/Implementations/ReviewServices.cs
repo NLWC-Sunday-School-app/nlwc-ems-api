@@ -234,7 +234,7 @@ public class CampReviewService(ICampDecisionDao decisionDao, IRegistrationDao re
 }
 
 public class RegistrationNotifier(IRegistrationDao registrationDao, IPersonDao personDao, IAccountDao accountDao, IEditionDao editionDao,
-    ICampDecisionDao campDecisionDao, IEmergencyContactDao contactDao, IVerifiedContactDao verifiedContactDao, IEmailService email, IOptions<MailgunOptions> options,
+    ICampDecisionDao campDecisionDao, IEmergencyContactDao contactDao, IVerifiedContactDao verifiedContactDao, IEmailService email, IOptions<EmailOptions> options,
     ILogger<RegistrationNotifier> logger) : IRegistrationNotifier
 {
     // A List, not an array: on C# 14 an array's Contains binds to the span overload, which EF Core 9 cannot translate inside a query.
@@ -293,7 +293,7 @@ public class RegistrationNotifier(IRegistrationDao registrationDao, IPersonDao p
                 edition.PickupWindowStart, edition.PickupWindowEnd),
             children, options.Value.WebBaseUrl, pickupPersons);
         var sent = await email.SendEmailAsync(new Mailer(address, guardian.GivenName), null, RegistrationConfirmationEmail.Subject(edition.Name), html);
-        return sent ? new(true, $"Confirmation email sent to {address}.") : new(false, "The email was not sent. Check that Mailgun is set up on the server (domain, API key, sender) and see the API log for the reason.");
+        return sent ? new(true, $"Confirmation email sent to {address}.") : new(false, "The email was not sent. Check that SendGrid is set up on the server (API key, verified sender) and see the API log for the reason.");
     }
 
     public async Task<ConfirmationSendResult> NotifyCampApprovedAsync(Guid registrationId)
@@ -317,7 +317,7 @@ public class RegistrationNotifier(IRegistrationDao registrationDao, IPersonDao p
                 options.Value.WebBaseUrl);
             var sent = await email.SendEmailAsync(new Mailer(address, guardian.GivenName), null, CampApprovedEmail.Subject(d.Person.GivenName, edition.Name), html);
             return sent ? new(true, $"Approval email sent to {address}.")
-                : new(false, "The approval email was not sent. Check that Mailgun is set up on the server (domain, API key, sender) and see the API log for the reason.");
+                : new(false, "The approval email was not sent. Check that SendGrid is set up on the server (API key, verified sender) and see the API log for the reason.");
         }
         catch (Exception ex)
         {

@@ -17,7 +17,7 @@ public sealed class EmailTestEndpointTests(TestApp app)
     }
 
     [Fact]
-    public async Task It_validates_the_address_and_says_plainly_when_mailgun_is_not_configured()
+    public async Task It_validates_the_address_and_says_plainly_when_email_is_not_configured()
     {
         var admin = await h.StaffWith("super_admin");
         (await h.Send(HttpMethod.Post, Url, admin.Headers, new { to = "not-an-email" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -25,7 +25,7 @@ public sealed class EmailTestEndpointTests(TestApp app)
         var response = await h.Send(HttpMethod.Post, Url, admin.Headers, new { to = "someone@example.com" });
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var data = await Harness.Data(response);
-        data.GetProperty("configured").GetBoolean().Should().BeFalse();   // the test environment has no Mailgun keys
+        data.GetProperty("configured").GetBoolean().Should().BeFalse();   // the test environment has no SendGrid key
         data.GetProperty("sent").GetBoolean().Should().BeFalse();
         data.GetProperty("to").GetString().Should().Be("someone@example.com");
     }

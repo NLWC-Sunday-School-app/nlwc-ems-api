@@ -48,7 +48,7 @@ public class WelcomeGuideTests
         dao.Setup(d => d.RetrievePublicAsync()).ReturnsAsync(editions.ToList());
         var email = new Mock<IEmailService>();
         email.Setup(e => e.SendEmailAsync(It.IsAny<Mailer>(), It.IsAny<Mailer?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Dictionary<string, byte[]>?>())).ReturnsAsync(true);
-        return (new WelcomeGuideService(dao.Object, email.Object, Options.Create(new MailgunOptions()), NullLogger<WelcomeGuideService>.Instance), email);
+        return (new WelcomeGuideService(dao.Object, email.Object, Options.Create(new EmailOptions()), NullLogger<WelcomeGuideService>.Instance), email);
     }
 
     [Fact]

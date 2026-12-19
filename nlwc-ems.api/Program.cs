@@ -39,9 +39,9 @@ builder.Services.Configure<SecurityOptions>(builder.Configuration.GetSection(Sec
 builder.Services.Configure<GoogleOptions>(builder.Configuration.GetSection(GoogleOptions.SectionName));
 builder.Services.AddHttpClient();
 
-// Email: Mailgun sends it; EmailTemplateMailer turns the app's named messages into emails (and only logs while Mailgun is unconfigured).
-builder.Services.Configure<MailgunOptions>(builder.Configuration.GetSection(MailgunOptions.SectionName));
-builder.Services.AddSingleton<IEmailService, MailgunEmailService>();
+// Email: SendGrid sends it; EmailTemplateMailer turns the app's named messages into emails (and only logs while email is unconfigured).
+builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.SectionName));
+builder.Services.AddSingleton<IEmailService, SendGridEmailService>();
 
 // Everything under these namespaces is registered against the interfaces it implements.
 builder.Services

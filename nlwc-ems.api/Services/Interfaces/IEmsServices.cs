@@ -278,7 +278,7 @@ public interface ICampReviewService : IBaseService<CampDecision>
     Task<CampBulkDecisionResultDto> DecideManyAsync(Guid staffPersonId, Guid editionId, IReadOnlyCollection<Guid> registrationIds, CampDecisionKind decision, string reason);
 
     /// <summary>Sends the camp approval email again for requests that are approved now, for when the first one did not arrive or
-    /// did not go (Mailgun down or not configured). Others are counted, not emailed. Each attempt is audited with the reason.
+    /// did not go (the email service down or not configured). Others are counted, not emailed. Each attempt is audited with the reason.
     /// Refused with <c>camp_not_reviewable</c> when a request is not in the edition's camp queue at all.</summary>
     Task<CampResendResultDto> ResendApprovalEmailsAsync(Guid staffPersonId, Guid editionId, IReadOnlyCollection<Guid> registrationIds, string reason);
 }

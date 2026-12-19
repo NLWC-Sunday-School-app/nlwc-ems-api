@@ -25,53 +25,75 @@ public class EmailTests
         }
     }
 
-    private static readonly MailgunOptions On = new() { Domain = "mails.test", ApiKey = "key-123", FromName = "NLWC Events" };
+    private static readonly EmailOptions On = new() { ApiKey = "SG.key-123", FromAddress = "events@mails.test", FromName = "NLWC Events" };
 
-    private static MailgunEmailService Service(FakeHandler handler, MailgunOptions options)
+    private static SendGridEmailService Service(FakeHandler handler, EmailOptions options)
     {
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler));
-        return new MailgunEmailService(factory.Object, Options.Create(options), NullLogger<MailgunEmailService>.Instance);
+        return new SendGridEmailService(factory.Object, Options.Create(options), NullLogger<SendGridEmailService>.Instance);
     }
 
     [Fact]
-    public async Task Nothing_is_sent_while_mailgun_is_not_configured()
+    public async Task Nothing_is_sent_until_both_the_key_and_the_sender_are_set()
     {
         var handler = new FakeHandler();
-        (await Service(handler, new MailgunOptions()).SendEmailAsync(new Mailer("a@example.com"), null, "Hi", "<p>x</p>")).Should().BeFalse();
+        (await Service(handler, new EmailOptions()).SendEmailAsync(new Mailer("a@example.com"), null, "Hi", "<p>x</p>")).Should().BeFalse();
+        (await Service(handler, new EmailOptions { ApiKey = "SG.k" }).SendEmailAsync(new Mailer("a@example.com"), null, "Hi", "<p>x</p>")).Should().BeFalse();
         handler.Calls.Should().Be(0);
     }
 
     [Fact]
-    public async Task A_message_goes_to_the_domain_with_basic_auth_and_the_default_sender()
+    public async Task A_message_is_posted_to_mail_send_with_a_bearer_key_and_the_configured_sender()
     {
-        var handler = new FakeHandler();
+        var handler = new FakeHandler(HttpStatusCode.Accepted);
         (await Service(handler, On).SendEmailAsync(new Mailer("ada@example.com", "Ada Obi"), null, "Subject line", "<p>Hello</p>")).Should().BeTrue();
 
-        handler.Request!.RequestUri!.ToString().Should().Be("https://api.mailgun.net/v3/mails.test/messages");
+        handler.Request!.RequestUri!.ToString().Should().Be("https://api.sendgrid.com/v3/mail/send");
         handler.Request.Method.Should().Be(HttpMethod.Post);
-        handler.Request.Headers.Authorization!.Scheme.Should().Be("Basic");
-        Encoding.ASCII.GetString(Convert.FromBase64String(handler.Request.Headers.Authorization.Parameter!)).Should().Be("api:key-123");
-        handler.Body.Should().Contain("NLWC Events <noreply@mails.test>").And.Contain("Ada Obi <ada@example.com>").And.Contain("Subject line").And.Contain("<p>Hello</p>");
+        handler.Request.Headers.Authorization!.Scheme.Should().Be("Bearer");
+        handler.Request.Headers.Authorization.Parameter.Should().Be("SG.key-123");
+        var json = System.Text.Json.JsonDocument.Parse(handler.Body).RootElement;
+        json.GetProperty("from").GetProperty("email").GetString().Should().Be("events@mails.test");
+        json.GetProperty("from").GetProperty("name").GetString().Should().Be("NLWC Events");
+        var to = json.GetProperty("personalizations")[0].GetProperty("to")[0];
+        to.GetProperty("email").GetString().Should().Be("ada@example.com");
+        to.GetProperty("name").GetString().Should().Be("Ada Obi");
+        json.GetProperty("subject").GetString().Should().Be("Subject line");
+        json.GetProperty("content")[0].GetProperty("type").GetString().Should().Be("text/html");
+        json.GetProperty("content")[0].GetProperty("value").GetString().Should().Be("<p>Hello</p>");
+        json.TryGetProperty("attachments", out _).Should().BeFalse();
     }
 
     [Fact]
-    public async Task A_named_sender_overrides_the_default_and_attachments_keep_their_type()
+    public async Task A_named_sender_overrides_the_default_and_attachments_are_base64_with_their_type()
     {
-        var handler = new FakeHandler();
-        await Service(handler, On).SendEmailAsync(new Mailer("a@example.com"), new Mailer("events@mails.test", "Events Team"), "S", "<p>x</p>",
+        var handler = new FakeHandler(HttpStatusCode.Accepted);
+        await Service(handler, On).SendEmailAsync(new Mailer("a@example.com"), new Mailer("team@mails.test", "Events Team"), "S", "<p>x</p>",
             new Dictionary<string, byte[]> { ["pass.pdf"] = [1, 2, 3], ["notes.bin"] = [4] });
-        handler.Body.Should().Contain("Events Team <events@mails.test>").And.Contain("application/pdf").And.Contain("application/octet-stream").And.Contain("pass.pdf");
+        var json = System.Text.Json.JsonDocument.Parse(handler.Body).RootElement;
+        json.GetProperty("from").GetProperty("email").GetString().Should().Be("team@mails.test");
+        json.GetProperty("from").GetProperty("name").GetString().Should().Be("Events Team");
+        json.GetProperty("personalizations")[0].GetProperty("to")[0].TryGetProperty("name", out _).Should().BeFalse();   // no empty name
+        var files = json.GetProperty("attachments").EnumerateArray().ToList();
+        files.Should().HaveCount(2);
+        files[0].GetProperty("filename").GetString().Should().Be("pass.pdf");
+        files[0].GetProperty("type").GetString().Should().Be("application/pdf");
+        files[0].GetProperty("content").GetString().Should().Be(Convert.ToBase64String([1, 2, 3]));
+        files[1].GetProperty("type").GetString().Should().Be("application/octet-stream");
     }
 
-    [Fact]
-    public async Task A_refusal_from_mailgun_is_reported_as_not_sent() => (await Service(new FakeHandler(HttpStatusCode.Forbidden), On)
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]      // e.g. the sender is not a verified identity
+    [InlineData(HttpStatusCode.Unauthorized)]   // a wrong or revoked key
+    [InlineData(HttpStatusCode.BadRequest)]
+    public async Task A_refusal_from_sendgrid_is_reported_as_not_sent(HttpStatusCode status) => (await Service(new FakeHandler(status), On)
         .SendEmailAsync(new Mailer("a@example.com"), null, "S", "<p>x</p>")).Should().BeFalse();
 
     [Fact]
     public async Task A_list_is_sent_one_message_per_recipient()
     {
-        var handler = new FakeHandler();
+        var handler = new FakeHandler(HttpStatusCode.Accepted);
         await Service(handler, On).SendEmailAsync([new Mailer("a@example.com"), new Mailer("b@example.com")], null, "S", "<p>x</p>");
         handler.Calls.Should().Be(2);
     }
@@ -80,7 +102,7 @@ public class EmailTests
     public void A_display_name_cannot_inject_header_lines() => new Mailer("a@example.com", "Ada\r\nBcc: x@evil.test \"Obi\"").Format().Should().NotContain("\r").And.NotContain("\n").And.NotContain("\"");
 
     // ---- templates ----
-    private static (EmailTemplateMailer Sut, Mock<IEmailService> Email) Templates(MailgunOptions options)
+    private static (EmailTemplateMailer Sut, Mock<IEmailService> Email) Templates(EmailOptions options)
     {
         var email = new Mock<IEmailService>();
         email.Setup(e => e.SendEmailAsync(It.IsAny<Mailer>(), It.IsAny<Mailer?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Dictionary<string, byte[]>?>())).ReturnsAsync(true);
@@ -92,7 +114,7 @@ public class EmailTests
     [Fact]
     public async Task The_verification_email_links_to_the_portal_with_the_token_encoded()
     {
-        var (sut, email) = Templates(new MailgunOptions { Domain = "d", ApiKey = "k", WebBaseUrl = "https://events.test/" });
+        var (sut, email) = Templates(new EmailOptions { ApiKey = "k", FromAddress = "f@d.test", WebBaseUrl = "https://events.test/" });
         await sut.SendAsync("ada@example.com", "verify_email", new Dictionary<string, string> { ["token"] = "a+b/c=" });
         email.Verify(e => e.SendEmailAsync(It.Is<Mailer>(m => m.Address == "ada@example.com"), null, "Confirm your email address",
             It.Is<string>(html => html.Contains("https://events.test/verify-email?token=a%2Bb%2Fc%3D")), null), Times.Once);
@@ -101,30 +123,29 @@ public class EmailTests
     [Fact]
     public async Task The_account_exists_email_points_to_sign_in()
     {
-        var (sut, email) = Templates(new MailgunOptions { Domain = "d", ApiKey = "k", WebBaseUrl = "https://events.test" });
+        var (sut, email) = Templates(new EmailOptions { ApiKey = "k", FromAddress = "f@d.test", WebBaseUrl = "https://events.test" });
         await sut.SendAsync("ada@example.com", "account_exists", new Dictionary<string, string>());
         email.Verify(e => e.SendEmailAsync(It.IsAny<Mailer>(), null, It.IsAny<string>(), It.Is<string>(h => h.Contains("https://events.test/login")), null), Times.Once);
     }
 
     [Fact]
-    public async Task Nothing_is_sent_for_an_unknown_template_or_while_mailgun_is_off()
+    public async Task Nothing_is_sent_for_an_unknown_template_or_while_email_is_off()
     {
-        var (on, onEmail) = Templates(new MailgunOptions { Domain = "d", ApiKey = "k" });
+        var (on, onEmail) = Templates(new EmailOptions { ApiKey = "k", FromAddress = "f@d.test" });
         await on.SendAsync("a@example.com", "no_such_template", new Dictionary<string, string>());
-        var (off, offEmail) = Templates(new MailgunOptions());
+        var (off, offEmail) = Templates(new EmailOptions());
         await off.SendAsync("a@example.com", "verify_email", new Dictionary<string, string> { ["token"] = "t" });
         onEmail.VerifyNoOtherCalls();
         offEmail.VerifyNoOtherCalls();
     }
 }
 
-public class MailgunSenderTests
+public class EmailSenderTests
 {
     [Theory]
-    [InlineData("", "noreply@mails.test", "NLWC Events")]
     [InlineData("events@nlwc.church", "events@nlwc.church", "NLWC Events")]
     [InlineData("NLWC Events <events@nlwc.church>", "events@nlwc.church", "NLWC Events")]
     [InlineData("Events Team <events@nlwc.church>", "events@nlwc.church", "Events Team")]
     public void The_sender_is_one_address_and_one_name_whichever_form_the_setting_takes(string setting, string address, string name)
-        => new MailgunOptions { Domain = "mails.test", FromAddress = setting, FromName = "NLWC Events" }.ResolveSender().Should().Be((address, name));
+        => new EmailOptions { FromAddress = setting, FromName = "NLWC Events" }.ResolveSender().Should().Be((address, name));
 }

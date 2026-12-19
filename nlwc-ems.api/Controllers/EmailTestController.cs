@@ -9,11 +9,11 @@ using nlwc.ems.Services.Options;
 namespace nlwc.ems.Controllers;
 
 /// <summary>A staff-only check that outbound email works. It is never anonymous: an open "send to anyone" route would let strangers
-/// spend the church's Mailgun account on spam. The recipient is one address in the request, and each use is audited.</summary>
+/// spend the church's SendGrid account on spam. The recipient is one address in the request, and each use is audited.</summary>
 [ApiController]
 [Authorize]
 [Route("api/v1/admin/email")]
-public class EmailTestController(IEmailService email, IOptions<MailgunOptions> options, IAuditEventPublisher auditPublisher) : ControllerBase
+public class EmailTestController(IEmailService email, IOptions<EmailOptions> options, IAuditEventPublisher auditPublisher) : ControllerBase
 {
     [HttpPost("test")]
     public async Task<ActionResult<ApiResponse<EmailTestDto>>> Test([FromBody] EmailTestRequest request)
@@ -32,6 +32,6 @@ public class EmailTestController(IEmailService email, IOptions<MailgunOptions> o
         });
         return Ok(ApiResponse<EmailTestDto>.Ok(
             new EmailTestDto { Configured = settings.Enabled, Sent = sent, To = to, From = settings.Enabled ? new Mailer(settings.ResolveSender().Address, settings.ResolveSender().Name).Format() : null },
-            sent ? "Test email sent." : settings.Enabled ? "Mailgun did not accept the message. Check the API logs." : "Mailgun is not configured. Set Mailgun:Domain and Mailgun:ApiKey."));
+            sent ? "Test email sent." : settings.Enabled ? "SendGrid did not accept the message. The API log has SendGrid's reason (often: the sender is not verified)." : "Email is not configured. Set Email:ApiKey and Email:FromAddress."));
     }
 }

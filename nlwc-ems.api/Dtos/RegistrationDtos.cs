@@ -279,7 +279,7 @@ public class CampEmailFailureDto
 
 public class CampResendResultDto
 {
-    /// <summary>Approval emails Mailgun accepted.</summary>
+    /// <summary>Approval emails the email service accepted.</summary>
     public int Sent { get; set; }
     /// <summary>Selected requests that are not approved now, so no approval email is due.</summary>
     public int NotApproved { get; set; }

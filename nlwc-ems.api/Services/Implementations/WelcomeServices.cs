@@ -5,7 +5,7 @@ using nlwc.ems.Services.Options;
 
 namespace nlwc.ems.Services.Implementations;
 
-public class WelcomeGuideService(IEditionDao editionDao, IEmailService email, IOptions<MailgunOptions> options, ILogger<WelcomeGuideService> logger) : IWelcomeGuideService
+public class WelcomeGuideService(IEditionDao editionDao, IEmailService email, IOptions<EmailOptions> options, ILogger<WelcomeGuideService> logger) : IWelcomeGuideService
 {
     public async Task SendAsync(string to, string givenName)
     {

@@ -128,7 +128,7 @@ public class EmailTestRequest
 
 public class EmailTestDto
 {
-    /// <summary>False when Mailgun's domain or API key is missing, so nothing could be sent.</summary>
+    /// <summary>False when the SendGrid API key or sender is missing, so nothing could be sent.</summary>
     public bool Configured { get; set; }
     public bool Sent { get; set; }
     public string To { get; set; } = string.Empty;

@@ -3496,6 +3496,16 @@ namespace nlwc.ems.Data.EFCore.Migrations
                         },
                         new
                         {
+                            Id = new Guid("3a76eaa2-02c2-9f03-797f-3507e810ca4c"),
+                            DateCreated = new DateTime(2026, 10, 31, 0, 0, 0, 0, DateTimeKind.Utc),
+                            DateModified = new DateTime(2026, 10, 31, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Level = "view",
+                            Resource = "custody",
+                            RoleId = new Guid("0192f5a0-0000-7000-8000-000000000109"),
+                            Status = "Active"
+                        },
+                        new
+                        {
                             Id = new Guid("6321fc24-cf72-e319-7ecd-2dd95f8ea1c7"),
                             DateCreated = new DateTime(2026, 10, 31, 0, 0, 0, 0, DateTimeKind.Utc),
                             DateModified = new DateTime(2026, 10, 31, 0, 0, 0, 0, DateTimeKind.Utc),

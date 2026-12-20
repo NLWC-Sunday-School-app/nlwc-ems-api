@@ -26,7 +26,9 @@ public static class RoleSeed
         new(RoleId(6), "accommodation_manager", "Accommodation Manager", [("registrations", "view"), ("config", "view")]),
         new(RoleId(7), "medical_welfare", "Medical / Welfare", [("health", "full"), ("registrations", "view")]),
         new(RoleId(8), "volunteer_usher", "Volunteer / Usher", [("custody", "scan")]),
-        new(RoleId(9), "registration_officer", "Registration Officer", [("registrations", "edit"), ("people", "edit"), ("health", "flags")]),
+        // Registration Officers also run child check-in as supervisors (custody:view): check in and out, release a child to an adult
+        // who is not on the list, and undo a step, as NLWC decided.
+        new(RoleId(9), "registration_officer", "Registration Officer", [("registrations", "edit"), ("people", "edit"), ("health", "flags"), ("custody", "view")]),
         new(RoleId(10), "camp_coordinator", "Camp Coordinator", [("custody", "act"), ("health", "flags"), ("registrations", "view")]),
         new(RoleId(11), "communications_officer", "Communications Officer", [("communications", "edit"), ("registrations", "view")]),
         new(RoleId(12), "auditor", "Auditor", [("audit", "view"), ("registrations", "view"), ("money", "view")]),

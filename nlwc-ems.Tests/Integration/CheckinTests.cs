@@ -309,7 +309,28 @@ public sealed class CheckinTests(TestApp app)
         var child = await Register(edition);
         (await h.Send(HttpMethod.Post, $"{Url}/{child.RegistrationId}/in", scoped.Headers, new { })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await h.Send(HttpMethod.Get, $"{Url}/roster?editionId={edition}", scoped.Headers)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task A_registration_officer_runs_check_in_as_a_supervisor()
+    {
+        var edition = await Edition();
+        var child = await Register(edition);
         var registrar = await h.StaffWith("registration_officer");
-        (await h.Send(HttpMethod.Post, $"{Url}/{child.RegistrationId}/in", registrar.Headers, new { })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        (await h.Send(HttpMethod.Get, $"{Url}/roster?editionId={edition}", registrar.Headers)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var checkIn = await h.Send(HttpMethod.Post, $"{Url}/{child.RegistrationId}/in", registrar.Headers, new { broughtBy = "Chioma" });
+        checkIn.StatusCode.Should().Be(HttpStatusCode.OK, await checkIn.Content.ReadAsStringAsync());
+        (await h.Send(HttpMethod.Get, $"{Url}/{child.RegistrationId}", registrar.Headers)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // A supervisor step: undo the check-in, then check the child in again.
+        var undo = await h.Send(HttpMethod.Post, $"{Url}/{child.RegistrationId}/reverse", registrar.Headers, new { reason = "Wrong child" });
+        undo.StatusCode.Should().Be(HttpStatusCode.OK, await undo.Content.ReadAsStringAsync());
+        (await h.Send(HttpMethod.Post, $"{Url}/{child.RegistrationId}/in", registrar.Headers, new { })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // The other supervisor step: release the child to an adult who is not on the list.
+        var released = await h.Send(HttpMethod.Post, $"{Url}/{child.RegistrationId}/out", registrar.Headers,
+            new { source = "Unlisted", identityVerified = true, unlistedName = "Bola Ade", unlistedRelationship = "Neighbour", reason = "Mother phoned the desk" });
+        released.StatusCode.Should().Be(HttpStatusCode.OK, await released.Content.ReadAsStringAsync());
     }
 }

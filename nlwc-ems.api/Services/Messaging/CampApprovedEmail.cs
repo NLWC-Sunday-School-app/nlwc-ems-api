@@ -31,10 +31,14 @@ public static class CampApprovedEmail
             ["logo_url"] = Enc($"{web}/nlwc-logo-coloured.png"),
             ["passes_url"] = Enc($"{web}/dashboard"),
             ["privacy_url"] = Enc($"{web}/privacy"),
+            ["hashtag"] = Enc(Hashtag(edition.Name)),
         };
         foreach (var (key, value) in values) html = html.Replace("{{" + key + "}}", value);
         return html;
     }
+
+    /// <summary>"Bible Bootcamp 2026" becomes "#BibleBootcamp2026".</summary>
+    public static string Hashtag(string editionName) => "#" + string.Concat(editionName.Where(char.IsLetterOrDigit));
 
     private static string Enc(string value) => WebUtility.HtmlEncode(value);
 

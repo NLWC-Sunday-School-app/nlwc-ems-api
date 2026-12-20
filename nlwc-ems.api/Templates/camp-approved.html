@@ -27,7 +27,7 @@
 </head>
 <body style="margin:0;padding:0;background:#F3EEE9;">
 
-<div class="preheader">Good news! {{child_first_name}}'s camp place at {{edition_name}} is confirmed. Here is what to do before camp.</div>
+<div class="preheader">Good news! {{child_first_name}}'s camp place at {{edition_name}} is confirmed. Check-in opens at 7:00 AM on the first day.</div>
 
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F3EEE9;">
 <tr><td align="center" style="padding:24px 12px;">
@@ -45,7 +45,7 @@
       <p style="margin:0 0 10px;font:700 12px/16px Arial,Helvetica,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#B3260E;">Camp place confirmed</p>
       <h1 class="h1" style="margin:0;font:400 34px/40px Georgia,'Times New Roman',serif;color:#17120F;">Dear {{guardian_first_name}},</h1>
       <p style="margin:16px 0 0;font:400 17px/26px Arial,Helvetica,sans-serif;color:#3F3A36;">
-        Good news! We have reviewed {{child_first_name}}'s camp request for <strong>{{edition_name}}</strong>, and their camp place is confirmed.
+        Good news! {{child_first_name}}'s camp place at <strong>{{edition_name}}</strong> is confirmed. &#127881;
       </p>
     </td></tr>
 
@@ -75,30 +75,38 @@
       </table>
     </td></tr>
 
-    <!-- Before camp -->
+    <!-- On the first day -->
     <tr><td class="px" style="background:#FFFFFF;padding:24px 36px 8px;">
+      <h2 style="margin:0 0 8px;font:400 22px/28px Georgia,'Times New Roman',serif;color:#17120F;">On the first day</h2>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr><td style="padding:10px 0;border-top:1px solid #E6DFD8;font:400 15px/23px Arial,Helvetica,sans-serif;color:#3F3A36;">
+          Check-in opens at <strong style="color:#17120F;">7:00 AM</strong> and the programme starts at <strong style="color:#17120F;">9:00 AM</strong>. Please come early and bring your reference number, <strong>{{reference}}</strong>.
+        </td></tr>
+      </table>
+    </td></tr>
+
+    <!-- Before camp -->
+    <tr><td class="px" style="background:#FFFFFF;padding:16px 36px 8px;">
       <h2 style="margin:0 0 8px;font:400 22px/28px Georgia,'Times New Roman',serif;color:#17120F;">Before camp</h2>
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr><td style="padding:10px 0;border-top:1px solid #E6DFD8;font:400 15px/23px Arial,Helvetica,sans-serif;color:#3F3A36;">
-          <strong style="color:#17120F;">Pack using the checklist</strong> in your registration confirmation email. Please label your child's belongings and pack extra clothing and underwear.
+          <strong style="color:#17120F;">Pack using the checklist</strong> in your confirmation email. Label everything, and pack extra clothing and underwear.
         </td></tr>
         <tr><td style="padding:10px 0;border-top:1px solid #E6DFD8;font:400 15px/23px Arial,Helvetica,sans-serif;color:#3F3A36;">
-          <strong style="color:#17120F;">Medication:</strong> if {{child_first_name}} takes any routine prescribed medication, pack it in its original packaging with clear instructions, and tell our medical team at check-in.
+          <strong style="color:#17120F;">Medication:</strong> pack it in its original packaging with clear instructions, and tell our medical team at check-in.
         </td></tr>
         <tr><td style="padding:10px 0;border-top:1px solid #E6DFD8;font:400 15px/23px Arial,Helvetica,sans-serif;color:#3F3A36;">
-          <strong style="color:#17120F;">Leave these at home:</strong> cookers, laptops or iPads, phones, sharp objects and pets.
-        </td></tr>
-        <tr><td style="padding:10px 0;border-top:1px solid #E6DFD8;font:400 15px/23px Arial,Helvetica,sans-serif;color:#3F3A36;">
-          <strong style="color:#17120F;">Check-in:</strong> please bring your reference number, <strong>{{reference}}</strong>, when you drop {{child_first_name}} off.
+          <strong style="color:#17120F;">Leave at home:</strong> cookers, laptops or iPads, phones, sharp objects and pets.
         </td></tr>
       </table>
     </td></tr>
 
     <!-- Closing -->
     <tr><td class="px" style="background:#FFFFFF;padding:24px 36px 34px;border-radius:0 0 16px 16px;">
-      <p style="margin:0;font:400 16px/24px Arial,Helvetica,sans-serif;color:#3F3A36;">If anything changes, or {{child_first_name}} can no longer attend, please let us know as soon as you can so we can offer the place to a child on the waitlist. Simply reply to this email.</p>
-      <p style="margin:16px 0 0;font:400 16px/24px Arial,Helvetica,sans-serif;color:#3F3A36;">We're looking forward to a wonderful time with {{child_first_name}} at camp.</p>
-      <p style="margin:18px 0 0;font:700 16px/22px Arial,Helvetica,sans-serif;color:#17120F;">Warm regards,<br>The {{edition_name}} team<br><span style="font-weight:400;color:#6B635C;">The New and Living Way Church</span></p>
+      <p style="margin:0;font:400 16px/24px Arial,Helvetica,sans-serif;color:#3F3A36;">If {{child_first_name}} can't attend any more, reply to this email so we can give the place to a child on the waitlist.</p>
+      <p style="margin:16px 0 0;font:400 16px/24px Arial,Helvetica,sans-serif;color:#3F3A36;">We can't wait to see {{child_first_name}} at camp! God bless you.</p>
+      <p style="margin:18px 0 0;font:700 16px/22px Arial,Helvetica,sans-serif;color:#17120F;">The {{edition_name}} team<br><span style="font-weight:400;color:#6B635C;">The New and Living Way Church</span></p>
+      <p style="margin:12px 0 0;font:700 14px/20px Arial,Helvetica,sans-serif;color:#B3260E;">{{hashtag}}</p>
     </td></tr>
 
     <!-- Footer -->

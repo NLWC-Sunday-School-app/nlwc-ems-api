@@ -1,5 +1,6 @@
 using System.Text;
 using System.Net;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -89,6 +90,57 @@ public class EmailTests
     [InlineData(HttpStatusCode.BadRequest)]
     public async Task A_refusal_from_sendgrid_is_reported_as_not_sent(HttpStatusCode status) => (await Service(new FakeHandler(status), On)
         .SendEmailAsync(new Mailer("a@example.com"), null, "S", "<p>x</p>")).Should().BeFalse();
+
+    [Fact]
+    public void The_registrar_keys_supply_the_sendgrid_key_and_sender_and_win_over_the_older_email_settings()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Email:ApiKey"] = "SG.old", ["Email:FromAddress"] = "events@nlwc.church", ["Email:WebBaseUrl"] = "https://events.test",
+            ["ExternalApiKeys:SendgriApiKey"] = "SG.shared", ["ExternalApiKeys:EmailFromAddress"] = "info@fountainstream.com", ["ExternalApiKeys:EmailFromName"] = "EGFM",
+        }).Build();
+        var options = config.GetSection(EmailOptions.SectionName).Get<EmailOptions>()!;
+        config.GetSection(ExternalApiKeys.SectionName).Get<ExternalApiKeys>()!.ApplyTo(options);
+
+        options.ApiKey.Should().Be("SG.shared");
+        options.ResolveSender().Should().Be(("info@fountainstream.com", "EGFM"));
+        options.WebBaseUrl.Should().Be("https://events.test");
+
+        var older = new EmailOptions { ApiKey = "SG.old", FromAddress = "events@nlwc.church" };
+        new ExternalApiKeys().ApplyTo(older);   // nothing set under ExternalApiKeys: the older settings still send
+        older.ApiKey.Should().Be("SG.old");
+        older.FromAddress.Should().Be("events@nlwc.church");
+    }
+
+    [Fact]
+    public async Task A_key_with_a_stray_byte_order_mark_is_cleaned_before_use()
+    {
+        var handler = new FakeHandler(HttpStatusCode.Accepted);
+        (await Service(handler, new EmailOptions { ApiKey = "\uFEFFSG.key-123 ", FromAddress = "events@mails.test" })
+            .SendEmailAsync(new Mailer("a@example.com"), null, "S", "<p>x</p>")).Should().BeTrue();
+        handler.Request!.Headers.Authorization!.Parameter.Should().Be("SG.key-123");
+    }
+
+    [Fact]
+    public async Task A_recipient_with_no_address_is_skipped_and_a_network_failure_is_not_sent()
+    {
+        var handler = new FakeHandler(HttpStatusCode.Accepted);
+        (await Service(handler, On).SendEmailAsync(new Mailer("  "), null, "S", "<p>x</p>")).Should().BeFalse();
+        handler.Calls.Should().Be(0);
+
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Throws(new InvalidOperationException("boom"));
+        (await new SendGridEmailService(factory.Object, Options.Create(On), NullLogger<SendGridEmailService>.Instance)
+            .SendEmailAsync(new Mailer("a@example.com"), null, "S", "<p>x</p>")).Should().BeFalse();
+    }
+
+    [Fact]
+    public void The_key_is_described_for_the_log_without_revealing_it()
+    {
+        var text = SendGridEmailService.DescribeKey("SG.abcdefghijklmnop.qrstuvwxyz1234");
+        text.Should().Contain("startsWithSG.=True").And.Contain("last4=1234").And.NotContain("abcdefghijklmnop");
+        SendGridEmailService.DescribeKey("").Should().Be("key=<empty>");
+    }
 
     [Fact]
     public async Task A_list_is_sent_one_message_per_recipient()

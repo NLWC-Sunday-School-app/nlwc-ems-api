@@ -40,7 +40,9 @@ builder.Services.Configure<GoogleOptions>(builder.Configuration.GetSection(Googl
 builder.Services.AddHttpClient();
 
 // Email: SendGrid sends it; EmailTemplateMailer turns the app's named messages into emails (and only logs while email is unconfigured).
+// The account (key and sender) comes from ExternalApiKeys, the same keys the Registrar API uses; Email keeps the links and endpoint.
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.SectionName));
+builder.Services.PostConfigure<EmailOptions>(o => (builder.Configuration.GetSection(ExternalApiKeys.SectionName).Get<ExternalApiKeys>() ?? new()).ApplyTo(o));
 builder.Services.AddSingleton<IEmailService, SendGridEmailService>();
 
 // Everything under these namespaces is registered against the interfaces it implements.

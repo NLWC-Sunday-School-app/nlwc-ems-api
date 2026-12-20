@@ -32,6 +32,6 @@ public class EmailTestController(IEmailService email, IOptions<EmailOptions> opt
         });
         return Ok(ApiResponse<EmailTestDto>.Ok(
             new EmailTestDto { Configured = settings.Enabled, Sent = sent, To = to, From = settings.Enabled ? new Mailer(settings.ResolveSender().Address, settings.ResolveSender().Name).Format() : null },
-            sent ? "Test email sent." : settings.Enabled ? "SendGrid did not accept the message. The API log has SendGrid's reason (often: the sender is not verified)." : "Email is not configured. Set Email:ApiKey and Email:FromAddress."));
+            sent ? "Test email sent." : settings.Enabled ? "SendGrid did not accept the message. The API log has SendGrid's reason (often: the sender is not verified)." : "Email is not configured. Set ExternalApiKeys:SendgriApiKey and ExternalApiKeys:EmailFromAddress."));
     }
 }

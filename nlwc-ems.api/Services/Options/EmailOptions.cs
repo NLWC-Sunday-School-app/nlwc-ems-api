@@ -1,7 +1,8 @@
 namespace nlwc.ems.Services.Options;
 
-/// <summary>Outbound email, sent through SendGrid. The API key is a secret: set it with the <c>Email__ApiKey</c> environment variable
-/// (the server's <c>.env</c>) or user-secrets, never in a committed file.</summary>
+/// <summary>Outbound email, sent through SendGrid. The key and sender are normally set under <see cref="ExternalApiKeys"/>
+/// (<c>ExternalApiKeys__SendgriApiKey</c>, shared with the Registrar API), which overrides <c>Email:ApiKey</c>, <c>Email:FromAddress</c>
+/// and <c>Email:FromName</c>. The key is a secret: never put it in a committed file.</summary>
 public class EmailOptions
 {
     public const string SectionName = "Email";

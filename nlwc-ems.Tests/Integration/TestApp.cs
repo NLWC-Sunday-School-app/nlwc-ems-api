@@ -87,6 +87,8 @@ public sealed class TestApp : IAsyncLifetime
         // Never send real email from tests, whatever the appsettings carry.
         Environment.SetEnvironmentVariable("Email__ApiKey", "");
         Environment.SetEnvironmentVariable("Email__FromAddress", "");
+        Environment.SetEnvironmentVariable("ExternalApiKeys__SendgriApiKey", "");   // the shared Registrar keys override Email:*; user-secrets may hold a real one
+        Environment.SetEnvironmentVariable("ExternalApiKeys__EmailFromAddress", "");
         Environment.SetEnvironmentVariable("Cors__AllowedOrigins__0", "http://localhost:3000");
         Environment.SetEnvironmentVariable("Google__ClientId", "test-client");
         Environment.SetEnvironmentVariable("Google__ClientSecret", "test-secret");

@@ -516,6 +516,7 @@ public class CustodyRosterRow
     public string GivenName { get; set; } = string.Empty;
     public string FamilyName { get; set; } = string.Empty;
     public int? AgeOnReferenceDate { get; set; }
+    public Gender? Gender { get; set; }
     public ParticipationMode ParticipationMode { get; set; }
     public RegistrationState State { get; set; }
     public CampDecisionKind? CampDecision { get; set; }

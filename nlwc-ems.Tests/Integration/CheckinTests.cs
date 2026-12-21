@@ -283,6 +283,13 @@ public sealed class CheckinTests(TestApp app)
         stay.GetProperty("age").GetInt32().Should().Be(13);
         stay.GetProperty("ageBand").GetString().Should().Be("10-16");
 
+        // The rooms view: every approved camper, arrived or not, with gender and age.
+        var waiting = await Register(edition, "Camp", age: 15);
+        var places = (await Harness.Data(await h.Send(HttpMethod.Get, $"{Url}/trends?editionId={edition}", registrar.Headers)))
+            .GetProperty("campers").EnumerateArray()
+            .Select(c => (c.GetProperty("age").GetInt32(), c.GetProperty("gender").GetString(), c.GetProperty("arrivedOn").GetString())).ToList();
+        places.Should().BeEquivalentTo([(13, "Male", Iso(Today())), (15, "Male", (string?)null)]);
+
         (await h.Send(HttpMethod.Get, $"{Url}/trends?editionId={edition}", (await h.StaffWith("volunteer_usher")).Headers)).StatusCode
             .Should().Be(HttpStatusCode.Forbidden);
     }

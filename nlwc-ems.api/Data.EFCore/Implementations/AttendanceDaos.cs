@@ -38,7 +38,7 @@ public class CustodyDao(EmsDbContext dbContext, IHttpContextAccessor httpContext
                           select new CustodyRosterRow
                           {
                               RegistrationId = x.r.Id, Reference = x.r.Reference, PersonId = x.p.Id, GivenName = x.p.GivenName, FamilyName = x.p.FamilyName,
-                              AgeOnReferenceDate = x.r.AgeOnReferenceDate, ParticipationMode = x.r.ParticipationMode, State = x.r.State,
+                              AgeOnReferenceDate = x.r.AgeOnReferenceDate, Gender = x.p.Gender, ParticipationMode = x.r.ParticipationMode, State = x.r.State,
                               CampDecision = decision == null ? null : decision.Decision,
                               HasHealthFlags = DbContext.Set<HealthDisclosure>().Any(h => h.RegistrationId == x.r.Id && h.HasFlags),
                               RecordId = x.r.ParticipationMode == ParticipationMode.Camp ? (s == null ? null : s.Id) : (d == null ? null : d.Id),

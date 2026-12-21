@@ -118,6 +118,19 @@ public class CheckinTrendsDto
     public DateOnly Today { get; set; }
     public List<DateOnly> Days { get; set; } = [];
     public List<CheckinTrendRow> Rows { get; set; } = [];
+
+    /// <summary>Every approved camper, arrived or not, without names: the dashboard's camp rooms.</summary>
+    public List<CamperPlaceRow> Campers { get; set; } = [];
+}
+
+public class CamperPlaceRow
+{
+    public Gender? Gender { get; set; }
+    public int? Age { get; set; }
+    /// <summary>The local day they arrived at camp; null while not arrived.</summary>
+    public DateOnly? ArrivedOn { get; set; }
+    /// <summary>The local day they left camp; null while not left.</summary>
+    public DateOnly? LeftOn { get; set; }
 }
 
 public class CheckinTrendRow

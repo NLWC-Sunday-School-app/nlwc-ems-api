@@ -318,8 +318,16 @@ public class CustodyService(IUnitOfWork unitOfWork, ICustodyDao custodyDao, IReg
         var today = DateOnly.FromDateTime(CustodyRules.LocalNow(edition, clock.GetUtcNow().UtcDateTime));
         DateOnly Local(DateTime utc) => DateOnly.FromDateTime(CustodyRules.LocalNow(edition, DateTime.SpecifyKind(utc, DateTimeKind.Utc)));
         var facts = await custodyDao.RetrieveAttendanceFactsAsync(edition.Id);
+        var campers = (await custodyDao.RetrieveRosterAsync(edition.Id, today, CustodyRules.MaxAge, CustodyRules.MaxCampAge, null))
+            .Where(r => r.ParticipationMode == ParticipationMode.Camp && CustodyRules.Blocked(r) is null)
+            .Select(r => new CamperPlaceRow
+            {
+                Gender = r.Gender, Age = r.AgeOnReferenceDate,
+                ArrivedOn = r.CheckedInAt is { } i ? Local(i) : null, LeftOn = r.CheckedOutAt is { } o ? Local(o) : null
+            }).ToList();
         return new CheckinTrendsDto
         {
+            Campers = campers,
             Today = today,
             Days = edition.Days.Select(d => d.Day).OrderBy(d => d).ToList(),
             Rows = facts.Select(f =>

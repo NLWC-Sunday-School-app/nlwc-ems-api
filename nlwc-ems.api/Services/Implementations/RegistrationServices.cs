@@ -311,7 +311,7 @@ public class StaffRegistrationService(IRegistrationDao registrationDao, IHealthD
     {
         reason = reason.Trim();
         if (to is not (ParticipationMode.Day or ParticipationMode.Camp))
-            throw new ValidationException(["A registration can be moved between walk-in and camp only."], "mode_not_switchable");
+            throw new ValidationException(["A registration can be moved to walk-in or camp only."], "mode_not_switchable");
 
         var result = await unitOfWork.RunAsync(async () =>
         {
@@ -321,9 +321,7 @@ public class StaffRegistrationService(IRegistrationDao registrationDao, IHealthD
             if (registration.ParticipationMode == to)
                 throw new AppException(to == ParticipationMode.Camp ? "This registration is already for camp." : "This registration is already a walk-in.",
                     isConflict: true, code: "mode_unchanged");
-            if (registration.ParticipationMode is not (ParticipationMode.Day or ParticipationMode.Camp))
-                throw new AppException("An online registration cannot be moved to camp or walk-in: register the person again instead.", isConflict: true,
-                    code: "mode_not_switchable");
+            // Online registrations can be moved to walk-in or camp (someone who registered online turns up in person), never the other way.
 
             var edition = await editionDao.RetrieveByIdAsync(registration.EditionId) ?? throw new NotFoundException("Edition not found.");
             var today = DateOnly.FromDateTime(CustodyRules.LocalNow(edition, clock.GetUtcNow().UtcDateTime));

@@ -257,6 +257,32 @@ public sealed class CheckinTests(TestApp app)
     }
 
     [Fact]
+    public async Task An_online_registration_is_changed_to_walk_in_and_then_appears_at_the_gate()
+    {
+        var edition = await Edition();
+        var registrar = await h.StaffWith("registration_officer");
+        var child = await Register(edition, age: 7);
+        var other = await Register(edition, age: 12);
+        await using (var c = await app.Db.OpenConnectionAsync())
+            await c.ExecuteAsync("UPDATE registrations SET participation_mode = 'Online' WHERE id IN (@a, @b)", new { a = child.RegistrationId, b = other.RegistrationId });
+
+        async Task<int> OnRoster(Child x) => (await Harness.Data(await h.Send(HttpMethod.Get, $"{Url}/roster?editionId={edition}&q={x.Family}", registrar.Headers)))
+            .GetProperty("rows").GetArrayLength();
+        (await OnRoster(child)).Should().Be(0);
+
+        var changed = await ChangeMode(registrar, child.RegistrationId, "Day");
+        changed.StatusCode.Should().Be(HttpStatusCode.OK, await changed.Content.ReadAsStringAsync());
+        (await Harness.Data(changed)).GetProperty("emailMessage").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
+        (await OnRoster(child)).Should().Be(1);
+        (await h.Send(HttpMethod.Post, $"{Url}/{child.RegistrationId}/in", registrar.Headers, new { })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Online can also go straight to camp, approved at once; nothing moves back to online.
+        (await ChangeMode(registrar, other.RegistrationId, "Camp")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await OnRoster(other)).Should().Be(1);
+        (await Harness.Code(await ChangeMode(registrar, other.RegistrationId, "Online"))).Should().Be("mode_not_switchable");
+    }
+
+    [Fact]
     public async Task Changing_to_camp_respects_check_in_the_camp_age_range_capacity_and_permissions()
     {
         var edition = await Edition();

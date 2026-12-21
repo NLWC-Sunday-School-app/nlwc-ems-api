@@ -46,7 +46,7 @@ public sealed class MigrationTests(TestApp app)
     {
         await using var c = await app.Db.OpenConnectionAsync();
         (await c.QueryAsync<string>("SELECT code FROM event_templates ORDER BY code")).Should().Equal("BB", "CP", "SS");
-        (await c.ExecuteScalarAsync<int>("SELECT count(*) FROM roles")).Should().Be(12);
+        (await c.ExecuteScalarAsync<int>("SELECT count(*) FROM roles WHERE `key` NOT LIKE 'test\\_%'")).Should().Be(12);   // tests may add test_ roles
         (await c.ExecuteScalarAsync<int>("SELECT count(*) FROM role_permissions")).Should().BeGreaterThan(20);
     }
 

@@ -28,7 +28,7 @@ public class StaffPeopleController(IStaffPeopleService peopleService) : Controll
     public async Task<ActionResult<ApiResponse<StaffPersonDetailDto>>> Detail(Guid id)
     {
         if (!User.HasPermissionWithMfa(EmsPermissions.People.View)) return Denied(EmsPermissions.People.View);
-        return Ok(ApiResponse<StaffPersonDetailDto>.Ok(await peopleService.GetDetailAsync(id)));
+        return Ok(ApiResponse<StaffPersonDetailDto>.Ok(await peopleService.GetDetailAsync(id, includeContacts: User.HasPermissionWithMfa(EmsPermissions.People.Edit))));
     }
 
     [HttpGet("duplicates")]

@@ -34,7 +34,22 @@ public sealed class StaffReviewTests(TestApp app)
 
         var detail = await Harness.Data(await h.Send(HttpMethod.Get, $"/api/v1/admin/person/{person.PersonId}", officer.Headers));
         detail.GetProperty("person").GetProperty("familyName").GetString().Should().Be(family);
-        detail.ToString().Should().NotContain(person.Email);   // no contact details in the staff view
+        detail.GetProperty("email").GetString().Should().Be(person.Email);   // staff who can correct contact details see them
+
+        // Staff who may only look at people (here a view-only grant) do not see how to reach them.
+        var viewer = await h.NewUser("admin", "s");
+        var viewerRole = $"test_people_viewer_{Tag()}";   // test_ roles are left out of the seed count
+        await using (var c = await app.Db.OpenConnectionAsync())
+        {
+            var roleId = Guid.NewGuid();
+            await c.ExecuteAsync("INSERT INTO roles (id, `key`, name, status, date_created, date_modified) VALUES (@roleId, @viewerRole, 'People viewer', 'Active', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))",
+                new { roleId, viewerRole });
+            await c.ExecuteAsync("INSERT INTO role_permissions (id, role_id, resource, level, status, date_created, date_modified) VALUES (UUID(), @roleId, 'people', 'view', 'Active', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))", new { roleId });
+        }
+        await h.Grant(viewer.AccountId, viewerRole);
+        await h.VerifyMfa(viewer);
+        var limited = await Harness.Data(await h.Send(HttpMethod.Get, $"/api/v1/admin/person/{person.PersonId}", viewer.Headers));
+        limited.ToString().Should().NotContain(person.Email);
 
         (await h.Send(HttpMethod.Get, "/api/v1/admin/person", outsider.Headers)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await h.Send(HttpMethod.Get, $"/api/v1/admin/person/{Guid.NewGuid()}", officer.Headers)).StatusCode.Should().Be(HttpStatusCode.NotFound);

@@ -23,7 +23,7 @@ public class StaffPeopleService(IStaffPeopleDao peopleDao, IPersonDao personDao,
         return new PagerEntity<StaffPersonSummaryDto> { Page = rows.Page, Max = rows.Max, Count = rows.Count, Data = rows.Data.Select(ToDto).ToList() };
     }
 
-    public async Task<StaffPersonDetailDto> GetDetailAsync(Guid personId)
+    public async Task<StaffPersonDetailDto> GetDetailAsync(Guid personId, bool includeContacts = false)
     {
         var d = await peopleDao.RetrieveDetailAsync(personId) ?? throw new NotFoundException("Not found.");
         var account = await accountDao.RetrieveByPersonIdAsync(personId);
@@ -31,9 +31,11 @@ public class StaffPeopleService(IStaffPeopleDao peopleDao, IPersonDao personDao,
         return new StaffPersonDetailDto
         {
             MiddleName = d.Person.MiddleName,
-            Email = account?.Email ?? emailContact?.Value,
-            EmailVerified = emailContact is { VerifiedAt: not null } && (account is null || string.Equals(emailContact.Value, account.Email, StringComparison.OrdinalIgnoreCase)),
-            Phone = (await contactDao.RetrievePhoneAsync(personId))?.Value,
+            // Contact details only for staff who can correct them: everyone else sees who someone is, not how to reach them.
+            Email = includeContacts ? account?.Email ?? emailContact?.Value : null,
+            EmailVerified = includeContacts && emailContact is { VerifiedAt: not null }
+                            && (account is null || string.Equals(emailContact.Value, account.Email, StringComparison.OrdinalIgnoreCase)),
+            Phone = includeContacts ? (await contactDao.RetrievePhoneAsync(personId))?.Value : null,
             HasAccount = account is not null,
             IsStaff = account is not null && await IsStaffAsync(account.Id),
             Person = new StaffPersonSummaryDto

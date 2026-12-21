@@ -248,7 +248,8 @@ public interface IDeskService
 public interface IStaffPeopleService : IBaseService<PersonRelationship>
 {
     Task<PagerEntity<StaffPersonSummaryDto>> SearchAsync(string? text, int page, int max);
-    Task<StaffPersonDetailDto> GetDetailAsync(Guid personId);
+    /// <summary>Contact details (email, phone) are included only with <paramref name="includeContacts"/>, for staff who may correct them.</summary>
+    Task<StaffPersonDetailDto> GetDetailAsync(Guid personId, bool includeContacts = false);
     Task<IReadOnlyList<DuplicatePairDto>> GetDuplicatesAsync();
 
     /// <summary>"These are different people": the pair is not offered again. The reason is audited.</summary>

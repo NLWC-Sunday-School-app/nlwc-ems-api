@@ -17,18 +17,23 @@ public class RegistrationRulesTests
     public void Age_bands_follow_the_boundaries(int age, string band) => RegistrationRules.AgeBand(age).Should().Be(band);
 
     [Theory]
-    [InlineData(9, 10, 16, false)]
+    [InlineData(8, 10, 16, false)]
+    [InlineData(9, 10, 16, true)]    // turns 10 later in the year: one year's allowance
     [InlineData(10, 10, 16, true)]
     [InlineData(16, 10, 16, true)]
-    [InlineData(17, 10, 16, false)]
+    [InlineData(17, 10, 16, true)]   // has just turned 17
+    [InlineData(18, 10, 16, false)]
     [InlineData(5, null, null, true)]
-    [InlineData(5, 10, null, false)]
+    [InlineData(8, 10, null, false)]
     public void Camp_ages_treat_a_null_bound_as_open(int age, int? min, int? max, bool allowed)
         => RegistrationRules.CampAgeAllowed(age, min, max).Should().Be(allowed);
 
     [Theory]
     [InlineData(20, 20, true)]
-    [InlineData(21, 20, false)]
+    [InlineData(21, 20, false)]   // an adult limit has no allowance
+    [InlineData(17, 16, true)]    // a child limit does
+    [InlineData(18, 16, false)]
+    [InlineData(18, 17, false)]   // never stretches a child limit to an adult
     [InlineData(32, 20, false)]
     [InlineData(32, null, true)]
     public void An_edition_age_limit_applies_to_everyone_and_null_means_no_limit(int age, int? max, bool allowed)
@@ -39,6 +44,9 @@ public class RegistrationRulesTests
     [InlineData(2, 0, false)]
     [InlineData(3, null, true)]
     [InlineData(3, 5, false)]
+    [InlineData(4, 5, true)]      // one year under a child limit
+    [InlineData(3, 4, true)]
+    [InlineData(17, 18, false)]   // an adults-only event stays adults-only
     public void Nobody_under_three_can_be_registered_for_any_event(int age, int? editionMin, bool allowed)
         => RegistrationRules.WithinEditionAge(age, null, editionMin).Should().Be(allowed);
 

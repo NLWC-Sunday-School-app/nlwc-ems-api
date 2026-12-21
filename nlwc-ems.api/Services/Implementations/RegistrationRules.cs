@@ -13,11 +13,25 @@ public static class RegistrationRules
 
     public static bool IsMinor(int age) => age < AdultAge;
 
-    /// <summary>An edition's own age limit applies to every mode. Null means no limit.</summary>
-    public static bool WithinEditionAge(int age, int? maxAge, int? minAge = null) => age >= MinRegistrationAge && (maxAge is null || age <= maxAge) && (minAge is null || age >= minAge);
+    /// <summary>Children's age limits allow one year either side: a child who turns 10 later in the year can join a 10–16 range, and
+    /// so can one who has just turned 17. Ages are worked out on the event's reference date, so this covers birthdays that fall the
+    /// "wrong" side of it. Only child limits stretch: an adults-only lower limit (18) and an upper limit of 17 or more stay exact,
+    /// so the allowance never lets a minor into an adult event or an adult into a children's one.</summary>
+    public const int AgeGrace = 1;
+
+    /// <summary>The lowest age a lower limit lets in.</summary>
+    public static int LowestAllowed(int min) => min < AdultAge ? min - AgeGrace : min;
+
+    /// <summary>The highest age an upper limit lets in.</summary>
+    public static int HighestAllowed(int max) => max + AgeGrace < AdultAge ? max + AgeGrace : max;
+
+    /// <summary>An edition's own age limit applies to every mode. Null means no limit. Nobody under <see cref="MinRegistrationAge"/>, ever.</summary>
+    public static bool WithinEditionAge(int age, int? maxAge, int? minAge = null)
+        => age >= MinRegistrationAge && (maxAge is null || age <= HighestAllowed(maxAge.Value)) && (minAge is null || age >= LowestAllowed(minAge.Value));
 
     /// <summary>A null bound means unbounded. Only camp has an age range; day and online attendance are not age-gated.</summary>
-    public static bool CampAgeAllowed(int age, int? min, int? max) => (min is null || age >= min) && (max is null || age <= max);
+    public static bool CampAgeAllowed(int age, int? min, int? max)
+        => (min is null || age >= LowestAllowed(min.Value)) && (max is null || age <= HighestAllowed(max.Value));
 
     /// <summary>Day and camp attendance are physical, so they need an emergency contact and health answers.</summary>
     public static bool IsPhysical(ParticipationMode mode) => mode is ParticipationMode.Day or ParticipationMode.Camp;

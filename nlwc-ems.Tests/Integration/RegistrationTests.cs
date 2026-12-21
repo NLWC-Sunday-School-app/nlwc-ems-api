@@ -197,18 +197,20 @@ public sealed class RegistrationTests(TestApp app)
     }
 
     [Fact]
-    public async Task Camp_is_a_request_limited_to_the_edition_age_range()
+    public async Task Camp_is_a_request_limited_to_the_edition_age_range_with_a_year_either_side()
     {
         var (edition, _) = await NewEdition(campMin: 10, campMax: 16);
         var u = await h.NewUser();
-        var nine = await Kid(u);
-        var eleven = await Kid(u, ElevenOnReference, "Ife");
+        var eight = await Kid(u, "2018-05-01", "Dayo");
+        var nine = await Kid(u, NineOnReference, "Tobi");          // turns 10 later in the year
+        var seventeen = await Kid(u, "2009-05-01", "Femi");       // has just turned 17
 
-        var tooYoung = await Register(u, edition, nine, "Camp");
+        var tooYoung = await Register(u, edition, eight, "Camp");
         tooYoung.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await Harness.Code(tooYoung)).Should().Be("camp_age_ineligible");
-        (await Register(u, edition, nine, "Day")).StatusCode.Should().Be(HttpStatusCode.Created);   // day attendance is not age-gated
-        (await Register(u, edition, eleven, "Camp")).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await Register(u, edition, eight, "Day")).StatusCode.Should().Be(HttpStatusCode.Created);   // day attendance is not age-gated
+        (await Register(u, edition, nine, "Camp")).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await Register(u, edition, seventeen, "Camp")).StatusCode.Should().Be(HttpStatusCode.Created);
     }
 
     [Fact]

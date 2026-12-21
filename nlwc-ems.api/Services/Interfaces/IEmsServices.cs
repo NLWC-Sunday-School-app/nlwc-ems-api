@@ -211,6 +211,11 @@ public interface IStaffRegistrationService : IBaseService<Registration>
     /// <summary>Cancels on staff's behalf: the reason is kept in the history and the audit log.</summary>
     Task CancelAsync(Guid staffPersonId, Guid registrationId, string reason);
 
+    /// <summary>Moves a live registration between walk-in and camp, keeping its reference. Moving to camp checks the camp age range and
+    /// capacity, needs the child not to be checked in as a walk-in today, approves the camp place at once and emails the family.
+    /// Moving a camper to walk-in needs them not to be at camp. The reason is audited.</summary>
+    Task<ChangeModeResultDto> ChangeModeAsync(Guid staffPersonId, Guid registrationId, ParticipationMode to, string reason);
+
     /// <summary>Sends the parent or guardian the confirmation email again. Audited; fails loudly with the reason when it cannot be sent.</summary>
     Task<string> ResendConfirmationAsync(Guid staffPersonId, Guid registrationId, string reason);
 

@@ -229,6 +229,61 @@ public sealed class CheckinTests(TestApp app)
             .Should().Equal("custody.camp_arrival", "custody.camp_departure");
     }
 
+    private Task<HttpResponseMessage> ChangeMode(Harness.Session staff, Guid registrationId, string mode)
+        => h.Send(HttpMethod.Post, $"/api/v1/admin/registration/{registrationId}/mode", staff.Headers, new { participationMode = mode, reason = "Parent asked at the gate" });
+
+    [Fact]
+    public async Task A_walk_in_is_changed_to_camp_keeping_the_reference_and_the_camp_place_is_approved_at_once()
+    {
+        var edition = await Edition();
+        var child = await Register(edition, age: 12);
+        var registrar = await h.StaffWith("registration_officer");
+
+        var changed = await ChangeMode(registrar, child.RegistrationId, "Camp");
+        changed.StatusCode.Should().Be(HttpStatusCode.OK, await changed.Content.ReadAsStringAsync());
+        (await Harness.Data(changed)).GetProperty("emailMessage").GetString().Should().Contain(child.ParentEmail);
+        SentTo(child.ParentEmail).Should().ContainSingle(e => e.Subject.StartsWith("Camp place confirmed: Tobi"));
+
+        var queue = await Harness.Data(await h.Send(HttpMethod.Get, $"/api/v1/admin/camp?editionId={edition}&q={child.Family}", registrar.Headers));
+        var row = queue.GetProperty("rows").EnumerateArray().Should().ContainSingle().Subject;
+        row.GetProperty("registrationId").GetGuid().Should().Be(child.RegistrationId);
+        row.GetProperty("decision").GetString().Should().Be("Approved");
+
+        // The camper can arrive straight away.
+        (await h.Send(HttpMethod.Post, $"{Url}/{child.RegistrationId}/in", registrar.Headers, new { })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Harness.Code(await ChangeMode(registrar, child.RegistrationId, "Camp"))).Should().Be("mode_unchanged");
+        // A camper at camp cannot become a walk-in until they leave.
+        (await Harness.Code(await ChangeMode(registrar, child.RegistrationId, "Day"))).Should().Be("at_camp");
+    }
+
+    [Fact]
+    public async Task Changing_to_camp_respects_check_in_the_camp_age_range_capacity_and_permissions()
+    {
+        var edition = await Edition();
+        var registrar = await h.StaffWith("registration_officer");
+
+        // Checked in as a walk-in today: check out first.
+        var child = await Register(edition, age: 12);
+        (await h.Send(HttpMethod.Post, $"{Url}/{child.RegistrationId}/in", registrar.Headers, new { })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Harness.Code(await ChangeMode(registrar, child.RegistrationId, "Camp"))).Should().Be("checked_in_today");
+        (await h.Send(HttpMethod.Post, $"{Url}/{child.RegistrationId}/out", registrar.Headers, new { source = "Guardian", sourceId = child.ParentPersonId, identityVerified = true }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ChangeMode(registrar, child.RegistrationId, "Camp")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var tooYoung = await Register(edition, age: 8);
+        (await Harness.Code(await ChangeMode(registrar, tooYoung.RegistrationId, "Camp"))).Should().Be("camp_age_ineligible");
+
+        var another = await Register(edition, age: 11);
+        (await h.Send(HttpMethod.Post, $"/api/v1/admin/registration/{another.RegistrationId}/mode", (await h.StaffWith("checkin_officer")).Headers,
+            new { participationMode = "Camp", reason = "x" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await using (var c = await app.Db.OpenConnectionAsync())
+            await c.ExecuteAsync("UPDATE event_editions SET camp_capacity = 1 WHERE id = @edition", new { edition });
+        (await Harness.Code(await ChangeMode(registrar, another.RegistrationId, "Camp"))).Should().Be("camp_full");
+
+        // And back: a camper who has not arrived can become a walk-in again.
+        (await ChangeMode(registrar, child.RegistrationId, "Day")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     [Fact]
     public async Task Only_a_supervisor_releases_a_child_to_an_adult_on_no_list_and_undoes_a_step()
     {

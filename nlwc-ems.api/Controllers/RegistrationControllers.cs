@@ -140,6 +140,16 @@ public class StaffRegistrationController(IStaffRegistrationService staffService)
         return Ok(ApiResponse<StaffRegistrationDetailDto>.Ok(await staffService.GetDetailAsync(id, flags)));
     }
 
+    /// <summary>Moves a registration between walk-in and camp. Needs <c>registrations:edit</c> and a reason, which is audited.</summary>
+    [HttpPost("{id:guid}/mode")]
+    public async Task<ActionResult<ApiResponse<ChangeModeResultDto>>> ChangeMode(Guid id, [FromBody] ChangeModeRequest request)
+    {
+        var editionId = await staffService.GetEditionIdAsync(id);
+        if (!User.HasPermissionWithMfa(EmsPermissions.Registrations.Edit, editionId)) return Denied(EmsPermissions.Registrations.Edit, editionId);
+        var result = await staffService.ChangeModeAsync(User.GetPersonId(), id, request.ParticipationMode!.Value, request.Reason);
+        return Ok(ApiResponse<ChangeModeResultDto>.Ok(result, result.ParticipationMode == ParticipationMode.Camp ? "Moved to camp." : "Moved to walk-in."));
+    }
+
     /// <summary>Staff cancel on someone's behalf. Needs <c>registrations:edit</c> and a reason, which is audited.</summary>
     [HttpPost("{id:guid}/cancel")]
     public async Task<ActionResult<ApiResponse>> Cancel(Guid id, [FromBody] ReasonRequest request)

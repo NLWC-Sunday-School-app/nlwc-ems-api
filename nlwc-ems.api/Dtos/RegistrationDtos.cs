@@ -296,3 +296,17 @@ public class CampBulkDecisionResultDto
     /// <summary>What happened to each approval email that was due, prefixed with the child's name.</summary>
     public List<string> EmailMessages { get; set; } = [];
 }
+
+public class ChangeModeRequest
+{
+    [Required] public ParticipationMode? ParticipationMode { get; set; }
+    [Required, MaxLength(500)] public string Reason { get; set; } = string.Empty;
+}
+
+public class ChangeModeResultDto
+{
+    public ParticipationMode ParticipationMode { get; set; }
+
+    /// <summary>What happened to the camp approval email, when the registration moved to camp.</summary>
+    public string? EmailMessage { get; set; }
+}

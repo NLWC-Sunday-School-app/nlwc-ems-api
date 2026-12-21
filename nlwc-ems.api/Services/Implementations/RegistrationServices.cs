@@ -300,9 +300,82 @@ public class HealthService(IHealthDisclosureDao healthDao, IRegistrationDao regi
 }
 
 public class StaffRegistrationService(IRegistrationDao registrationDao, IHealthDisclosureDao healthDao, IAccessLogDao accessLogDao,
-    IFieldEncryptor encryptor, IConsentRecordDao consentDao, IEmergencyContactDao contactDao, IAuditEventPublisher auditPublisher, IRegistrationNotifier notifier)
+    IFieldEncryptor encryptor, IConsentRecordDao consentDao, IEmergencyContactDao contactDao, IAuditEventPublisher auditPublisher, IRegistrationNotifier notifier,
+    IUnitOfWork unitOfWork, IEditionDao editionDao, ICampDecisionDao campDecisionDao, ICustodyDao custodyDao, TimeProvider clock)
     : BaseService<Registration>(registrationDao), IStaffRegistrationService
 {
+    /// <summary>The reason recorded on the camp approval when staff move a walk-in to camp.</summary>
+    public const string ChangedToCampReason = "Changed from walk-in to camp by staff";
+
+    public async Task<ChangeModeResultDto> ChangeModeAsync(Guid staffPersonId, Guid registrationId, ParticipationMode to, string reason)
+    {
+        reason = reason.Trim();
+        if (to is not (ParticipationMode.Day or ParticipationMode.Camp))
+            throw new ValidationException(["A registration can be moved between walk-in and camp only."], "mode_not_switchable");
+
+        var result = await unitOfWork.RunAsync(async () =>
+        {
+            var registration = await registrationDao.RetrieveByIdAsync(registrationId) ?? throw new NotFoundException("Not found.");
+            if (registration.State is not (RegistrationState.Submitted or RegistrationState.NeedsAction or RegistrationState.Confirmed))
+                throw new AppException("Only a live registration can be changed.", isConflict: true, code: "registration_not_live");
+            if (registration.ParticipationMode == to)
+                throw new AppException(to == ParticipationMode.Camp ? "This registration is already for camp." : "This registration is already a walk-in.",
+                    isConflict: true, code: "mode_unchanged");
+            if (registration.ParticipationMode is not (ParticipationMode.Day or ParticipationMode.Camp))
+                throw new AppException("An online registration cannot be moved to camp or walk-in: register the person again instead.", isConflict: true,
+                    code: "mode_not_switchable");
+
+            var edition = await editionDao.RetrieveByIdAsync(registration.EditionId) ?? throw new NotFoundException("Edition not found.");
+            var today = DateOnly.FromDateTime(CustodyRules.LocalNow(edition, clock.GetUtcNow().UtcDateTime));
+            var from = registration.ParticipationMode;
+
+            if (to == ParticipationMode.Camp)
+            {
+                if (edition.CampMinAge is null && edition.CampMaxAge is null && edition.CampCapacity is null)
+                    throw new AppException("This event has no camp.", isConflict: true, code: "no_camp");
+                if (registration.AgeOnReferenceDate is not { } age || !RegistrationRules.CampAgeAllowed(age, edition.CampMinAge, edition.CampMaxAge))
+                    throw new ValidationException(["This person is outside the camp age range."], "camp_age_ineligible");
+                var capacity = edition.CampCapacity
+                    ?? throw new AppException("Set the camp capacity before moving anyone to camp.", isConflict: true, code: "camp_capacity_not_set");
+                var used = (await campDecisionDao.RetrieveQueueAsync(edition.Id)).Count(r => r.Decision == CampDecisionKind.Approved);
+                if (used >= capacity)
+                    throw new AppException($"Camp is full ({used} of {capacity} places). Free a place or raise the capacity first.", isConflict: true, code: "camp_full");
+                if (await custodyDao.RetrieveDayAsync(registrationId, today) is { CheckedOutAt: null })
+                    throw new AppException("This child is checked in as a walk-in today. Check them out first, then move them to camp.", isConflict: true,
+                        code: "checked_in_today");
+            }
+            else if (await custodyDao.RetrieveStayAsync(registrationId) is { CheckedOutAt: null })
+                throw new AppException("This camper has arrived at camp. Record their departure first, then make them a walk-in.", isConflict: true,
+                    code: "at_camp");
+
+            registration.ParticipationMode = to;
+            await registrationDao.UpdateAsync(registration);
+            await auditPublisher.PublishAsync(new EntityAuditEvent
+            {
+                EntityType = nameof(Registration), RecordId = registration.Id.ToString(), DisplayName = registration.Reference,
+                Action = "registration.mode_changed", Reason = reason, EditionId = edition.Id, Detail = new { staffPersonId, from = from.ToString(), to = to.ToString() }
+            });
+            // Moving someone to camp is a staff decision in itself, so the place is approved at once, as at the desk.
+            if (to == ParticipationMode.Camp)
+            {
+                await campDecisionDao.InsertAsync(new CampDecision
+                {
+                    Id = Guid.NewGuid(), RegistrationId = registration.Id, Decision = CampDecisionKind.Approved, Reason = $"{ChangedToCampReason}: {reason}", DecidedBy = staffPersonId
+                });
+                await auditPublisher.PublishAsync(new EntityAuditEvent
+                {
+                    EntityType = nameof(Registration), RecordId = registration.Id.ToString(), DisplayName = registration.Reference, Action = "camp.approved",
+                    Reason = $"{ChangedToCampReason}: {reason}", EditionId = edition.Id
+                });
+            }
+            return new ChangeModeResultDto { ParticipationMode = to };
+        });
+
+        // After commit: the family is told the camp place is confirmed. A failed email never undoes the change.
+        if (to == ParticipationMode.Camp) result.EmailMessage = (await notifier.NotifyCampApprovedAsync(registrationId)).Message;
+        return result;
+    }
+
     public async Task<StaffRegistrationDetailDto> GetDetailAsync(Guid registrationId, bool includeHealthFlags)
     {
         var d = await registrationDao.RetrieveStaffDetailAsync(registrationId) ?? throw new NotFoundException("Not found.");

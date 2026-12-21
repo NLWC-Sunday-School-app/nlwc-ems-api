@@ -179,6 +179,36 @@ public sealed class DeskTests(TestApp app)
     }
 
     [Fact]
+    public async Task Desk_campers_registered_before_desk_approvals_are_approved_once_by_the_migration()
+    {
+        var edition = await Edition();
+        var officer = await h.StaffWith("registration_officer");
+        async Task<Guid> Camper()
+        {
+            var party = System.Text.Json.JsonSerializer.SerializeToNode(NewParty(edition, $"Old{Tag()}", childDob: "2014-05-01"))!;
+            party["children"]![0]!["participationMode"] = "Camp";
+            var r = await h.Send(HttpMethod.Post, Url, officer.Headers, party);
+            r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
+            return (await Harness.Data(r)).GetProperty("registrations")[0].GetProperty("registrationId").GetGuid();
+        }
+        var waiting = await Camper();
+        var waitlisted = await Camper();
+        await using var c = await app.Db.OpenConnectionAsync();
+        // As before desk approvals: no decision for one, and a reviewer's waitlisting for the other.
+        await c.ExecuteAsync("DELETE FROM camp_decisions WHERE registration_id IN (@waiting, @waitlisted)", new { waiting, waitlisted });
+        (await h.Send(HttpMethod.Post, $"/api/v1/admin/camp/{waitlisted}/decision", officer.Headers, new { decision = "Waitlisted", reason = "Full" })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var sql = new nlwc.ems.Data.EFCore.Migrations.ApproveEarlierDeskCampers().UpOperations
+            .OfType<Microsoft.EntityFrameworkCore.Migrations.Operations.SqlOperation>().Single().Sql;
+        await c.ExecuteAsync(sql);
+        await c.ExecuteAsync(sql);   // running twice changes nothing
+
+        var decisions = (await c.QueryAsync<(string Decision, Guid DecidedBy)>("SELECT decision, decided_by FROM camp_decisions WHERE registration_id = @waiting", new { waiting })).ToList();
+        decisions.Should().ContainSingle().Which.Should().Be(("Approved", officer.PersonId));
+        (await c.QueryAsync<string>("SELECT decision FROM camp_decisions WHERE registration_id = @waitlisted", new { waitlisted })).Should().Equal("Waitlisted");
+    }
+
+    [Fact]
     public async Task A_day_attendee_registered_at_the_desk_gets_no_camp_decision()
     {
         var edition = await Edition();

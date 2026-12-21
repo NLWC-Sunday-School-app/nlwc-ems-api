@@ -257,6 +257,37 @@ public sealed class CheckinTests(TestApp app)
     }
 
     [Fact]
+    public async Task The_dashboard_trends_list_each_check_in_by_day_gender_and_age_without_names()
+    {
+        var edition = await Edition();
+        var registrar = await h.StaffWith("registration_officer");
+        var walkIn = await Register(edition, age: 7);
+        var collected = await Register(edition, age: 12);
+        var camper = await Register(edition, "Camp", age: 13);
+        foreach (var c in new[] { walkIn, collected, camper })
+            (await h.Send(HttpMethod.Post, $"{Url}/{c.RegistrationId}/in", registrar.Headers, new { })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await h.Send(HttpMethod.Post, $"{Url}/{collected.RegistrationId}/out", registrar.Headers, new { source = "Guardian", sourceId = collected.ParentPersonId, identityVerified = true }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var response = await h.Send(HttpMethod.Get, $"{Url}/trends?editionId={edition}", registrar.Headers);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var raw = await response.Content.ReadAsStringAsync();
+        raw.Should().NotContain(walkIn.Family).And.NotContain("Tobi");
+        var trends = await Harness.Data(response);
+        trends.GetProperty("today").GetString().Should().Be(Iso(Today()));
+        var rows = trends.GetProperty("rows").EnumerateArray().ToList();
+        rows.Should().HaveCount(3).And.OnlyContain(r => r.GetProperty("day").GetString() == Iso(Today()) && r.GetProperty("gender").GetString() == "Male");
+        rows.Where(r => r.GetProperty("mode").GetString() == "Day").Select(r => (r.GetProperty("age").GetInt32(), r.GetProperty("leftOn").ValueKind == System.Text.Json.JsonValueKind.Null))
+            .Should().BeEquivalentTo([(7, true), (12, false)]);
+        var stay = rows.Should().ContainSingle(r => r.GetProperty("mode").GetString() == "Camp").Subject;
+        stay.GetProperty("age").GetInt32().Should().Be(13);
+        stay.GetProperty("ageBand").GetString().Should().Be("10-16");
+
+        (await h.Send(HttpMethod.Get, $"{Url}/trends?editionId={edition}", (await h.StaffWith("volunteer_usher")).Headers)).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
     public async Task An_online_registration_is_changed_to_walk_in_and_then_appears_at_the_gate()
     {
         var edition = await Edition();

@@ -32,6 +32,13 @@ public class StaffCheckinController(ICustodyService custodyService) : Controller
         return Ok(ApiResponse<CheckinSummaryDto>.Ok(await custodyService.GetSummaryAsync(editionId, day)));
     }
 
+    [HttpGet("trends")]
+    public async Task<ActionResult<ApiResponse<CheckinTrendsDto>>> Trends([FromQuery] Guid editionId)
+    {
+        if (!User.HasPermissionWithMfa(EmsPermissions.Custody.Act, editionId)) return Denied(EmsPermissions.Custody.Act, editionId);
+        return Ok(ApiResponse<CheckinTrendsDto>.Ok(await custodyService.GetTrendsAsync(editionId)));
+    }
+
     [HttpGet("{registrationId:guid}")]
     public async Task<ActionResult<ApiResponse<CheckinChildDto>>> Child(Guid registrationId, [FromQuery] DateOnly? day)
     {

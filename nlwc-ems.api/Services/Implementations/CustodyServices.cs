@@ -312,6 +312,29 @@ public class CustodyService(IUnitOfWork unitOfWork, ICustodyDao custodyDao, IReg
         };
     }
 
+    public async Task<CheckinTrendsDto> GetTrendsAsync(Guid editionId)
+    {
+        var edition = await EnabledEditionAsync(editionId);
+        var today = DateOnly.FromDateTime(CustodyRules.LocalNow(edition, clock.GetUtcNow().UtcDateTime));
+        DateOnly Local(DateTime utc) => DateOnly.FromDateTime(CustodyRules.LocalNow(edition, DateTime.SpecifyKind(utc, DateTimeKind.Utc)));
+        var facts = await custodyDao.RetrieveAttendanceFactsAsync(edition.Id);
+        return new CheckinTrendsDto
+        {
+            Today = today,
+            Days = edition.Days.Select(d => d.Day).OrderBy(d => d).ToList(),
+            Rows = facts.Select(f =>
+            {
+                var day = f.Day ?? Local(f.CheckedInAt);
+                var leftOn = f.CheckedOutAt is { } o ? (f.Day ?? Local(o)) : (DateOnly?)null;
+                return new CheckinTrendRow
+                {
+                    Mode = f.Mode, Day = day, LeftOn = leftOn, LatePickup = f.Mode == ParticipationMode.Day && leftOn is null && day < today,
+                    Gender = f.Gender, Age = f.Age, AgeBand = f.AgeBand
+                };
+            }).OrderBy(r => r.Day).ToList()
+        };
+    }
+
     // ---- helpers ----
 
     private async Task<EventEdition> EnabledEditionAsync(Guid editionId)

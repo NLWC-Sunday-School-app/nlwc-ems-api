@@ -112,6 +112,29 @@ public class CustodyActionResultDto
     public string? EmailMessage { get; set; }
 }
 
+/// <summary>Check-in over the whole event, for the dashboard: one anonymous row per walk-in day or camp stay.</summary>
+public class CheckinTrendsDto
+{
+    public DateOnly Today { get; set; }
+    public List<DateOnly> Days { get; set; } = [];
+    public List<CheckinTrendRow> Rows { get; set; } = [];
+}
+
+public class CheckinTrendRow
+{
+    /// <summary>Day (walk-in) or Camp.</summary>
+    public ParticipationMode Mode { get; set; }
+    /// <summary>The walk-in day, or the local day the camper arrived.</summary>
+    public DateOnly Day { get; set; }
+    /// <summary>The local day they were collected or left camp; null while still on site.</summary>
+    public DateOnly? LeftOn { get; set; }
+    /// <summary>A walk-in from an earlier day never checked out.</summary>
+    public bool LatePickup { get; set; }
+    public Gender? Gender { get; set; }
+    public int? Age { get; set; }
+    public string? AgeBand { get; set; }
+}
+
 public class CheckinSummaryDto
 {
     public DateOnly Day { get; set; }

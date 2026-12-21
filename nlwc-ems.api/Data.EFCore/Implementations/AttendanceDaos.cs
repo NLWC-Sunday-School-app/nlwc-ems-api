@@ -49,6 +49,23 @@ public class CustodyDao(EmsDbContext dbContext, IHttpContextAccessor httpContext
         return rows;
     }
 
+    public async Task<List<AttendanceFact>> RetrieveAttendanceFactsAsync(Guid editionId)
+    {
+        var days = await (from a in DbContext.Set<DayAttendance>().AsNoTracking()
+                          join r in DbContext.Set<Registration>().AsNoTracking() on a.RegistrationId equals r.Id
+                          join p in DbContext.Set<Person>().AsNoTracking() on a.PersonId equals p.Id
+                          where a.EditionId == editionId
+                          select new AttendanceFact { Mode = ParticipationMode.Day, Day = a.Day, CheckedInAt = a.CheckedInAt, CheckedOutAt = a.CheckedOutAt,
+                              Gender = p.Gender, Age = r.AgeOnReferenceDate, AgeBand = r.AgeBand }).ToListAsync();
+        var stays = await (from a in DbContext.Set<CampStay>().AsNoTracking()
+                           join r in DbContext.Set<Registration>().AsNoTracking() on a.RegistrationId equals r.Id
+                           join p in DbContext.Set<Person>().AsNoTracking() on a.PersonId equals p.Id
+                           where a.EditionId == editionId
+                           select new AttendanceFact { Mode = ParticipationMode.Camp, CheckedInAt = a.CheckedInAt, CheckedOutAt = a.CheckedOutAt,
+                               Gender = p.Gender, Age = r.AgeOnReferenceDate, AgeBand = r.AgeBand }).ToListAsync();
+        return [.. days, .. stays];
+    }
+
     public Task<DayAttendance?> RetrieveDayAsync(Guid registrationId, DateOnly day)
         => Query().FirstOrDefaultAsync(a => a.RegistrationId == registrationId && a.Day == day);
 

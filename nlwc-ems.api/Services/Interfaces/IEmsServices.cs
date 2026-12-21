@@ -319,4 +319,7 @@ public interface ICustodyService
     Task<CheckinRowDto> ReverseAsync(Guid staffPersonId, Guid registrationId, ReverseCustodyRequest request);
 
     Task<CheckinSummaryDto> GetSummaryAsync(Guid editionId, DateOnly? day);
+
+    /// <summary>Every check-in of the edition, day by day, with gender and age but no names.</summary>
+    Task<CheckinTrendsDto> GetTrendsAsync(Guid editionId);
 }

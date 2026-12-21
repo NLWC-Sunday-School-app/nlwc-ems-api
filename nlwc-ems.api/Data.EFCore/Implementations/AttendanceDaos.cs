@@ -66,6 +66,18 @@ public class CustodyDao(EmsDbContext dbContext, IHttpContextAccessor httpContext
         return [.. days, .. stays];
     }
 
+    public async Task<Dictionary<Guid, string>> RetrieveParentNamesAsync(List<Guid> registrationIds)
+    {
+        var rows = await (from a in DbContext.Set<RegistrationActor>().AsNoTracking()
+                          join r in DbContext.Set<Registration>().AsNoTracking() on a.RegistrationId equals r.Id
+                          join p in DbContext.Set<Person>().AsNoTracking() on a.PersonId equals p.Id
+                          where registrationIds.Contains(a.RegistrationId) && a.PersonId != r.PersonId
+                                && (a.Role == RegistrationRole.Guardian || a.Role == RegistrationRole.Registrant)
+                          orderby a.DateCreated
+                          select new { a.RegistrationId, Name = p.GivenName + " " + p.FamilyName }).ToListAsync();
+        return rows.GroupBy(x => x.RegistrationId).ToDictionary(g => g.Key, g => g.First().Name);
+    }
+
     public Task<DayAttendance?> RetrieveDayAsync(Guid registrationId, DateOnly day)
         => Query().FirstOrDefaultAsync(a => a.RegistrationId == registrationId && a.Day == day);
 

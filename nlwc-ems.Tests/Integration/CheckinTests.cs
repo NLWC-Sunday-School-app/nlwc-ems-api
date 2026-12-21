@@ -290,6 +290,28 @@ public sealed class CheckinTests(TestApp app)
             .Select(c => (c.GetProperty("age").GetInt32(), c.GetProperty("gender").GetString(), c.GetProperty("arrivedOn").GetString())).ToList();
         places.Should().BeEquivalentTo([(13, "Male", Iso(Today())), (15, "Male", (string?)null)]);
 
+        // Each room's occupants, named, for the room list: the 13-year-old is in boys' room 2, the 15-year-old is due in room 3.
+        var room2 = await Harness.Data(await h.Send(HttpMethod.Get, $"{Url}/rooms?editionId={edition}&gender=Male&room=2", registrar.Headers));
+        room2.GetProperty("roomLabel").GetString().Should().Be("12 to 13");
+        var occupant = room2.GetProperty("rows").EnumerateArray().Should().ContainSingle().Subject;
+        occupant.GetProperty("name").GetString().Should().Be($"Tobi {camper.Family}");
+        occupant.GetProperty("status").GetString().Should().Be("InRoom");
+        occupant.GetProperty("parentName").GetString().Should().Be($"Chioma {camper.Family}");
+        var room3 = await Harness.Data(await h.Send(HttpMethod.Get, $"{Url}/rooms?editionId={edition}&gender=Male&room=3", registrar.Headers));
+        room3.GetProperty("rows").EnumerateArray().Select(r => (r.GetProperty("name").GetString(), r.GetProperty("status").GetString()))
+            .Should().Equal(($"Tobi {waiting.Family}", "NotArrived"));
+        (await h.Send(HttpMethod.Get, $"{Url}/rooms?editionId={edition}&gender=Female&room=2", registrar.Headers)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Harness.Code(await h.Send(HttpMethod.Get, $"{Url}/rooms?editionId={edition}&gender=Male&room=9", registrar.Headers))).Should().Be("room_unknown");
+
+        // The export needs a reason and is audited; "in room only" leaves out who has not arrived.
+        (await Harness.Code(await h.Send(HttpMethod.Get, $"{Url}/rooms/export?editionId={edition}&gender=Male&room=3", registrar.Headers))).Should().Be("reason_required");
+        var csv = await (await h.Send(HttpMethod.Get, $"{Url}/rooms/export?editionId={edition}&gender=Male&room=3&reason=Room%20check", registrar.Headers)).Content.ReadAsStringAsync();
+        csv.Should().Contain("Room,Side,Name,Reference,Age,Status").And.Contain($"\"Tobi {waiting.Family}\"").And.Contain("Not arrived");
+        var inRoom = await (await h.Send(HttpMethod.Get, $"{Url}/rooms/export?editionId={edition}&gender=Male&room=3&inRoomOnly=true&reason=Room%20check", registrar.Headers)).Content.ReadAsStringAsync();
+        inRoom.Should().NotContain(waiting.Family);
+        await using (var c = await app.Db.OpenConnectionAsync())
+            (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_events WHERE action = 'checkin.room_exported' AND edition_id = @edition", new { edition })).Should().Be(2);
+
         (await h.Send(HttpMethod.Get, $"{Url}/trends?editionId={edition}", (await h.StaffWith("volunteer_usher")).Headers)).StatusCode
             .Should().Be(HttpStatusCode.Forbidden);
     }

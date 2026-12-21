@@ -545,6 +545,9 @@ public interface ICustodyDao : IBaseDao<DayAttendance>
     /// <summary>Every walk-in day record and camp stay of the edition, for the dashboard's check-in trends.</summary>
     Task<List<AttendanceFact>> RetrieveAttendanceFactsAsync(Guid editionId);
 
+    /// <summary>The name of the parent or guardian who registered each child, by registration.</summary>
+    Task<Dictionary<Guid, string>> RetrieveParentNamesAsync(List<Guid> registrationIds);
+
     /// <summary>The edition's walk-in and camp registrations of children up to <paramref name="maxAge"/>, live ones only, with
     /// each walk-in child's record for <paramref name="day"/> and each camper's stay. Text matches the child's name, the reference,
     /// or the name of the adult who registered them. <paramref name="registrationId"/> narrows it to one child.</summary>

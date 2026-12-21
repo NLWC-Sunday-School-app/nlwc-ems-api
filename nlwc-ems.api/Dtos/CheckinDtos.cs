@@ -127,6 +127,8 @@ public class CamperPlaceRow
 {
     public Gender? Gender { get; set; }
     public int? Age { get; set; }
+    /// <summary>Their camp room (1–4, by age); null when the age is not known.</summary>
+    public int? Room { get; set; }
     /// <summary>The local day they arrived at camp; null while not arrived.</summary>
     public DateOnly? ArrivedOn { get; set; }
     /// <summary>The local day they left camp; null while not left.</summary>
@@ -174,4 +176,31 @@ public class CampCounts
     public int NotArrived { get; set; }
     public int OnSite { get; set; }
     public int Departed { get; set; }
+}
+
+/// <summary>One camp room's approved campers, for the dashboard's room list.</summary>
+public class CampRoomListDto
+{
+    public Gender Gender { get; set; }
+    public int Room { get; set; }
+    public string RoomLabel { get; set; } = string.Empty;
+    /// <summary>The day whose end the statuses describe; null for now.</summary>
+    public DateOnly? At { get; set; }
+    public DateOnly Today { get; set; }
+    public List<CampRoomOccupantDto> Rows { get; set; } = [];
+}
+
+public class CampRoomOccupantDto
+{
+    public Guid RegistrationId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Reference { get; set; } = string.Empty;
+    public int? Age { get; set; }
+    /// <summary>InRoom, NotArrived or Left.</summary>
+    public string Status { get; set; } = string.Empty;
+    public DateTime? CheckedInAt { get; set; }
+    public DateTime? CheckedOutAt { get; set; }
+    public string? ParentName { get; set; }
+    /// <summary>Only for staff who may see health flags.</summary>
+    public bool? HasHealthFlags { get; set; }
 }

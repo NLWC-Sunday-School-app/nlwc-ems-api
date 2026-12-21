@@ -322,4 +322,11 @@ public interface ICustodyService
 
     /// <summary>Every check-in of the edition, day by day, with gender and age but no names.</summary>
     Task<CheckinTrendsDto> GetTrendsAsync(Guid editionId);
+
+    /// <summary>The approved campers of one camp room (side and age range), each with where they were at the end of
+    /// <paramref name="at"/>, or now.</summary>
+    Task<CampRoomListDto> GetRoomAsync(Guid editionId, Gender gender, int room, DateOnly? at, bool includeHealthFlags);
+
+    /// <summary>The same list as CSV. Audited with the reason.</summary>
+    Task<string> ExportRoomAsync(Guid editionId, Gender gender, int room, DateOnly? at, bool inRoomOnly, bool includeHealthFlags, string reason);
 }

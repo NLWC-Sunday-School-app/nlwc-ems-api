@@ -18,6 +18,14 @@ public static class CustodyRules
     /// age allowance lets in: a camper stays overnight, so the church must know who is on site.</summary>
     public const int MaxCampAge = RegistrationRules.AdultAge - 1;
 
+    /// <summary>The camp's rooms, the same four on the male and the female side, by age on the reference date. Room 1 takes anyone 11 or
+    /// under (the age allowance lets in 9-year-olds) and room 4 anyone 16 or over.</summary>
+    public static readonly (int Room, int MinAge, int MaxAge, string Label)[] CampRooms =
+        [(1, 0, 11, "11 and under"), (2, 12, 13, "12 to 13"), (3, 14, 15, "14 to 15"), (4, 16, 99, "16 and over")];
+
+    /// <summary>The room for a camper of this age, or null when the age is not known.</summary>
+    public static int? CampRoom(int? age) => age is { } a ? CampRooms.First(r => a >= r.MinAge && a <= r.MaxAge || r.Room == 4 && a > r.MaxAge).Room : null;
+
     /// <summary>When walk-in children are due to be collected if the edition sets no pick-up window (NLWC's announced 4–6pm).</summary>
     public static readonly TimeOnly DefaultPickupEnd = new(18, 0);
 
@@ -322,7 +330,7 @@ public class CustodyService(IUnitOfWork unitOfWork, ICustodyDao custodyDao, IReg
             .Where(r => r.ParticipationMode == ParticipationMode.Camp && CustodyRules.Blocked(r) is null)
             .Select(r => new CamperPlaceRow
             {
-                Gender = r.Gender, Age = r.AgeOnReferenceDate,
+                Gender = r.Gender, Age = r.AgeOnReferenceDate, Room = CustodyRules.CampRoom(r.AgeOnReferenceDate),
                 ArrivedOn = r.CheckedInAt is { } i ? Local(i) : null, LeftOn = r.CheckedOutAt is { } o ? Local(o) : null
             }).ToList();
         return new CheckinTrendsDto
@@ -341,6 +349,67 @@ public class CustodyService(IUnitOfWork unitOfWork, ICustodyDao custodyDao, IReg
                 };
             }).OrderBy(r => r.Day).ToList()
         };
+    }
+
+    public async Task<CampRoomListDto> GetRoomAsync(Guid editionId, Gender gender, int room, DateOnly? at, bool includeHealthFlags)
+    {
+        if (CustodyRules.CampRooms.All(r => r.Room != room)) throw new ValidationException(["There is no such room."], "room_unknown");
+        var edition = await EnabledEditionAsync(editionId);
+        var localNow = CustodyRules.LocalNow(edition, clock.GetUtcNow().UtcDateTime);
+        var today = DateOnly.FromDateTime(localNow);
+        var mine = (await custodyDao.RetrieveRosterAsync(edition.Id, today, CustodyRules.MaxAge, CustodyRules.MaxCampAge, null))
+            .Where(r => r.ParticipationMode == ParticipationMode.Camp && CustodyRules.Blocked(r) is null && r.Gender == gender
+                        && CustodyRules.CampRoom(r.AgeOnReferenceDate) == room)
+            .ToList();
+        var parents = await custodyDao.RetrieveParentNamesAsync(mine.Select(r => r.RegistrationId).ToList());
+        var spec = CustodyRules.CampRooms.Single(r => r.Room == room);
+        return new CampRoomListDto
+        {
+            Gender = gender, Room = room, RoomLabel = spec.Label, At = at, Today = today,
+            Rows = mine.Select(r =>
+            {
+                DateOnly? arrived = r.CheckedInAt is { } i ? DateOnly.FromDateTime(CustodyRules.ToLocal(edition, i)) : null;
+                DateOnly? left = r.CheckedOutAt is { } o ? DateOnly.FromDateTime(CustodyRules.ToLocal(edition, o)) : null;
+                // Where the camper was at the end of day "at" (or right now).
+                var status = at is not { } day
+                    ? (arrived is null ? "NotArrived" : left is null ? "InRoom" : "Left")
+                    : (arrived is null || arrived > day ? "NotArrived" : left is { } l && l <= day ? "Left" : "InRoom");
+                return new CampRoomOccupantDto
+                {
+                    RegistrationId = r.RegistrationId, Name = FullName(r), Reference = r.Reference, Age = r.AgeOnReferenceDate, Status = status,
+                    CheckedInAt = r.CheckedInAt, CheckedOutAt = r.CheckedOutAt, ParentName = parents.GetValueOrDefault(r.RegistrationId),
+                    HasHealthFlags = includeHealthFlags ? r.HasHealthFlags : null
+                };
+            }).OrderBy(x => x.Status == "InRoom" ? 0 : x.Status == "NotArrived" ? 1 : 2).ThenBy(x => x.Name).ToList()
+        };
+    }
+
+    public async Task<string> ExportRoomAsync(Guid editionId, Gender gender, int room, DateOnly? at, bool inRoomOnly, bool includeHealthFlags, string reason)
+    {
+        var list = await GetRoomAsync(editionId, gender, room, at, includeHealthFlags);
+        var edition = await EnabledEditionAsync(editionId);
+        var rows = list.Rows.Where(r => !inRoomOnly || r.Status == "InRoom").ToList();
+        string Time(DateTime? utc) => utc is { } t ? CustodyRules.ToLocal(edition, t).ToString("yyyy-MM-dd HH:mm") : "";
+        var status = new Dictionary<string, string> { ["InRoom"] = "In room", ["NotArrived"] = "Not arrived", ["Left"] = "Left camp" };
+        var sb = new System.Text.StringBuilder();
+        sb.Append("Room,Side,Name,Reference,Age,Status,Arrived,Left,Parent or guardian");
+        if (includeHealthFlags) sb.Append(",Health flags");
+        sb.Append("\r\n");
+        var roomName = $"Room {room} ({list.RoomLabel})";
+        foreach (var r in rows)
+        {
+            sb.Append(string.Join(',', CsvText.Cell(roomName), gender, CsvText.Cell(r.Name), CsvText.Cell(r.Reference), r.Age?.ToString() ?? "",
+                status[r.Status], Time(r.CheckedInAt), Time(r.CheckedOutAt), CsvText.Cell(r.ParentName ?? "")));
+            if (includeHealthFlags) sb.Append(',').Append(r.HasHealthFlags == true ? "Yes" : "No");
+            sb.Append("\r\n");
+        }
+        await auditPublisher.PublishAsync(new EntityAuditEvent
+        {
+            EntityType = nameof(CampStay), RecordId = editionId.ToString(), DisplayName = $"{gender} {roomName} export",
+            Action = "checkin.room_exported", Reason = $"{reason.Trim()} ({rows.Count} rows)", EditionId = editionId,
+            Detail = new { gender = gender.ToString(), room, at, inRoomOnly }
+        });
+        return sb.ToString();
     }
 
     // ---- helpers ----

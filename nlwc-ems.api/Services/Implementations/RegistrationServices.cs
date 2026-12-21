@@ -438,12 +438,7 @@ public class StaffRegistrationService(IRegistrationDao registrationDao, IHealthD
         return sb.ToString();
     }
 
-    // Quotes every cell, and defuses a leading = + - @ so a spreadsheet never runs a name as a formula.
-    private static string Csv(string value)
-    {
-        if (value.Length > 0 && "=+-@\t\r".Contains(value[0])) value = "'" + value;
-        return "\"" + value.Replace("\"", "\"\"") + "\"";
-    }
+    private static string Csv(string value) => CsvText.Cell(value);
 
     public async Task<string> ResendConfirmationAsync(Guid staffPersonId, Guid registrationId, string reason)
     {

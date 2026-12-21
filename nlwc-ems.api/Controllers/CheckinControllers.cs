@@ -39,6 +39,29 @@ public class StaffCheckinController(ICustodyService custodyService) : Controller
         return Ok(ApiResponse<CheckinTrendsDto>.Ok(await custodyService.GetTrendsAsync(editionId)));
     }
 
+    /// <summary>The approved campers of one room: side (Male or Female) and room 1–4. <c>at</c> is a day whose end to describe; omit for now.</summary>
+    [HttpGet("rooms")]
+    public async Task<ActionResult<ApiResponse<CampRoomListDto>>> Room([FromQuery] Guid editionId, [FromQuery] Gender gender, [FromQuery] int room, [FromQuery] DateOnly? at)
+    {
+        if (!User.HasPermissionWithMfa(EmsPermissions.Custody.Act, editionId)) return Denied(EmsPermissions.Custody.Act, editionId);
+        var flags = User.HasPermissionWithMfa(EmsPermissions.Health.Flags, editionId);
+        return Ok(ApiResponse<CampRoomListDto>.Ok(await custodyService.GetRoomAsync(editionId, gender, room, at, flags)));
+    }
+
+    /// <summary>The room's list as CSV: everyone approved for it, or with <c>inRoomOnly</c> only those in it. Audited; needs a reason.</summary>
+    [HttpGet("rooms/export")]
+    public async Task<IActionResult> ExportRoom([FromQuery] Guid editionId, [FromQuery] Gender gender, [FromQuery] int room, [FromQuery] DateOnly? at,
+        [FromQuery] bool inRoomOnly, [FromQuery] string? reason)
+    {
+        if (!User.HasPermissionWithMfa(EmsPermissions.Custody.Act, editionId)) return Denied(EmsPermissions.Custody.Act, editionId);
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 500)
+            throw new ValidationException(["Say why you are exporting this list (up to 500 characters)."], "reason_required");
+        var flags = User.HasPermissionWithMfa(EmsPermissions.Health.Flags, editionId);
+        var csv = await custodyService.ExportRoomAsync(editionId, gender, room, at, inRoomOnly, flags, reason);
+        var file = $"camp-{gender.ToString().ToLowerInvariant()}-room{room}-{(at is { } d ? d.ToString("yyyyMMdd") : DateTime.UtcNow.ToString("yyyyMMdd-HHmm"))}.csv";
+        return File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(csv)).ToArray(), "text/csv", file);
+    }
+
     [HttpGet("{registrationId:guid}")]
     public async Task<ActionResult<ApiResponse<CheckinChildDto>>> Child(Guid registrationId, [FromQuery] DateOnly? day)
     {

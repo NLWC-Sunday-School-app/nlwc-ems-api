@@ -121,7 +121,7 @@ public sealed class RegistrationEmailTests(TestApp app)
         mail.Subject.Should().Be("Camp place confirmed: Dara is going to camp at Bible Bootcamp 2026");
         mail.Html.Should().Contain("Dear Chioma").And.Contain("Dara Egwu").And.Contain("Faith Plaza, Bariga, Lagos")
             .And.Contain("tell our medical team at check-in").And.Contain("cookers, laptops or iPads, phones, sharp objects and pets")
-            .And.Contain("Check-in opens at <strong style=\"color:#17120F;\">7:00 AM</strong>").And.Contain("#BibleBootcamp2026").And.NotContain("{{");
+            .And.Contain("Check-in opens at").And.Contain("7:00 AM").And.Contain("9:00 AM").And.Contain("#BibleBootcamp2026").And.NotContain("{{");
 
         // Re-saving the approval does not email the family a second time.
         var again = await h.Send(HttpMethod.Post, Decide(), officer.Headers, new { decision = "Approved", reason = "Re-confirmed" });

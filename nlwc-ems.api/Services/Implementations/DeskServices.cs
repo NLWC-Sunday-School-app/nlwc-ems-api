@@ -11,8 +11,11 @@ public class DeskService(IUnitOfWork unitOfWork, IEditionDao editionDao, IPerson
     IGuardianAuthorizationDao guardianDao, IEmergencyContactDao emergencyContactDao, IRegistrationDao registrationDao,
     IRegistrationService registrationService, IDependantService dependantService, ICollectorService collectorService,
     IEmergencyContactService emergencyContactService, IHealthService healthService, IConsentService consentService,
-    IRegistrationNotifier notifier, IAuditEventPublisher auditPublisher) : IDeskService
+    IRegistrationNotifier notifier, IAuditEventPublisher auditPublisher, ICampDecisionDao campDecisionDao) : IDeskService
 {
+    /// <summary>Why a camp place given at the desk needs no review: staff registered the camper in person.</summary>
+    public const string DeskCampReason = "Registered on site at the registration desk";
+
     public async Task<DeskFamilyDto> GetFamilyAsync(Guid editionId, Guid personId)
     {
         var person = await personDao.RetrieveByIdAsync(personId) ?? throw new NotFoundException("Not found.");
@@ -64,7 +67,9 @@ public class DeskService(IUnitOfWork unitOfWork, IEditionDao editionDao, IPerson
                 foreach (var kind in RegistrationRules.RequiredConsents(reg.AgeOnReferenceDate ?? 0, forSelf: true))
                     await consentService.RecordAsync(contact.Id, reg.Id, kind, true, capture);
                 var review = await Named(name, () => registrationService.SubmitAtDeskAsync(staffPersonId, contact.Id, reg.Id));
-                registered.Add(new() { RegistrationId = reg.Id, Reference = reg.Reference, PersonId = contact.Id, Name = name, ParticipationMode = mode, State = review.State });
+                var campApproved = await ApproveCampAsync(staffPersonId, edition.Id, reg.Id, reg.Reference, mode, review.State);
+                registered.Add(new() { RegistrationId = reg.Id, Reference = reg.Reference, PersonId = contact.Id, Name = name, ParticipationMode = mode, State = review.State,
+                    CampApproved = campApproved });
             }
 
             foreach (var c in request.Children)
@@ -81,10 +86,11 @@ public class DeskService(IUnitOfWork unitOfWork, IEditionDao editionDao, IPerson
                     await consentService.RecordAsync(contact.Id, reg.Id, kind, true, capture);
                 if (c.MediaConsent is { } media) await consentService.RecordAsync(contact.Id, reg.Id, ConsentKind.Media, media, capture);
                 var review = await Named(name, () => registrationService.SubmitAtDeskAsync(staffPersonId, contact.Id, reg.Id));
+                var campApproved = await ApproveCampAsync(staffPersonId, edition.Id, reg.Id, reg.Reference, mode, review.State);
                 registered.Add(new()
                 {
                     RegistrationId = reg.Id, Reference = reg.Reference, PersonId = child.Id, Name = name, ParticipationMode = mode, State = review.State,
-                    HoldsPass = review.HoldsPass
+                    HoldsPass = review.HoldsPass, CampApproved = campApproved
                 });
             }
 
@@ -110,6 +116,24 @@ public class DeskService(IUnitOfWork unitOfWork, IEditionDao editionDao, IPerson
             }
         }
         return result;
+    }
+
+    /// <summary>A camper registered at the desk is accepted straight away, without the camp review queue: the approval is recorded
+    /// as the staff member's decision, with an audit entry, in the same transaction as the registration. The confirmation email
+    /// sent afterwards already says the camp place is confirmed, so no separate approval email is sent.</summary>
+    private async Task<bool> ApproveCampAsync(Guid staffPersonId, Guid editionId, Guid registrationId, string reference, ParticipationMode mode, RegistrationState state)
+    {
+        if (mode != ParticipationMode.Camp || state is not (RegistrationState.Submitted or RegistrationState.NeedsAction or RegistrationState.Confirmed)) return false;
+        await campDecisionDao.InsertAsync(new CampDecision
+        {
+            Id = Guid.NewGuid(), RegistrationId = registrationId, Decision = CampDecisionKind.Approved, Reason = DeskCampReason, DecidedBy = staffPersonId
+        });
+        await auditPublisher.PublishAsync(new EntityAuditEvent
+        {
+            EntityType = nameof(Registration), RecordId = registrationId.ToString(), DisplayName = reference, Action = "camp.approved",
+            Reason = DeskCampReason, EditionId = editionId
+        });
+        return true;
     }
 
     /// <summary>Open while the edition takes registrations; on event day too when the edition allows on-site registration.</summary>

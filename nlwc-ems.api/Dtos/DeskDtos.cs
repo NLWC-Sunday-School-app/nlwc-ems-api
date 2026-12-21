@@ -118,6 +118,9 @@ public class DeskRegisteredDto
 
     /// <summary>True while media permission is unanswered, so the pass is held.</summary>
     public bool HoldsPass { get; set; }
+
+    /// <summary>True for a camper: a camp place given at the desk is approved at once, with no camp review.</summary>
+    public bool CampApproved { get; set; }
 }
 
 /// <summary>What the desk needs to know about an adult before registering their party for an edition.</summary>

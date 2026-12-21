@@ -192,18 +192,20 @@ public sealed class CheckinTests(TestApp app)
     }
 
     [Fact]
-    public async Task A_camper_arrives_once_and_leaves_once_and_only_after_camp_is_approved()
+    public async Task A_camper_arrives_once_and_leaves_once_and_only_while_camp_is_approved()
     {
         var edition = await Edition();
         var child = await Register(edition, mode: "Camp", age: 12);
         var officer = await h.StaffWith("checkin_officer");
+        var reviewer = await h.StaffWith("registration_officer");
 
+        // A camper registered at the desk is approved at once; a camper whose place is later waitlisted cannot arrive.
+        (await h.Send(HttpMethod.Post, $"/api/v1/admin/camp/{child.RegistrationId}/decision", reviewer.Headers, new { decision = "Waitlisted", reason = "Over capacity" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
         var pending = await h.Send(HttpMethod.Post, $"{Url}/{child.RegistrationId}/in", officer.Headers, new { });
         pending.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await Harness.Code(pending)).Should().Be("not_checkable");
-
-        var reviewer = await h.StaffWith("registration_officer");
-        (await h.Send(HttpMethod.Post, $"/api/v1/admin/camp/{child.RegistrationId}/decision", reviewer.Headers, new { decision = "Approved", reason = "Fit to camp" }))
+        (await h.Send(HttpMethod.Post, $"/api/v1/admin/camp/{child.RegistrationId}/decision", reviewer.Headers, new { decision = "Approved", reason = "A place opened" }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
 
         var arrive = await h.Send(HttpMethod.Post, $"{Url}/{child.RegistrationId}/in", officer.Headers, new { });
@@ -322,6 +324,9 @@ public sealed class CheckinTests(TestApp app)
         var checkIn = await h.Send(HttpMethod.Post, $"{Url}/{child.RegistrationId}/in", registrar.Headers, new { broughtBy = "Chioma" });
         checkIn.StatusCode.Should().Be(HttpStatusCode.OK, await checkIn.Content.ReadAsStringAsync());
         (await h.Send(HttpMethod.Get, $"{Url}/{child.RegistrationId}", registrar.Headers)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Harness.Data(checkIn)).GetProperty("emailMessage").GetString().Should().Be($"The parent was emailed at {child.ParentEmail}.");
+        SentTo(child.ParentEmail).Should().ContainSingle(e => e.Subject.StartsWith("Tobi has been checked in"))
+            .Which.Html.Should().Contain("Brought by Chioma");
 
         // A supervisor step: undo the check-in, then check the child in again.
         var undo = await h.Send(HttpMethod.Post, $"{Url}/{child.RegistrationId}/reverse", registrar.Headers, new { reason = "Wrong child" });
@@ -332,5 +337,6 @@ public sealed class CheckinTests(TestApp app)
         var released = await h.Send(HttpMethod.Post, $"{Url}/{child.RegistrationId}/out", registrar.Headers,
             new { source = "Unlisted", identityVerified = true, unlistedName = "Bola Ade", unlistedRelationship = "Neighbour", reason = "Mother phoned the desk" });
         released.StatusCode.Should().Be(HttpStatusCode.OK, await released.Content.ReadAsStringAsync());
+        SentTo(child.ParentEmail).Should().ContainSingle(e => e.Subject.StartsWith("Tobi has been checked out")).Which.Html.Should().Contain("Bola Ade (Neighbour)");
     }
 }

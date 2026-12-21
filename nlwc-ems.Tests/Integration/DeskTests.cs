@@ -90,6 +90,50 @@ public sealed class DeskTests(TestApp app)
     }
 
     [Fact]
+    public async Task A_camper_registered_at_the_desk_is_accepted_without_camp_review()
+    {
+        var edition = await Edition();
+        var officer = await h.StaffWith("registration_officer");
+        var family = $"Camper{Tag()}";
+        var email = $"camper-{Tag()}@example.com";
+        var party = System.Text.Json.JsonSerializer.SerializeToNode(NewParty(edition, family, email, childDob: "2014-05-01"))!;   // 12 at the event
+        party["children"]![0]!["participationMode"] = "Camp";
+
+        var response = await h.Send(HttpMethod.Post, Url, officer.Headers, party);
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        var reg = (await Harness.Data(response)).GetProperty("registrations").EnumerateArray().Should().ContainSingle().Subject;
+        reg.GetProperty("campApproved").GetBoolean().Should().BeTrue();
+        var regId = reg.GetProperty("registrationId").GetGuid();
+
+        // The camp list shows the place as approved by the officer at the desk; nobody has to review it.
+        var queue = await Harness.Data(await h.Send(HttpMethod.Get, $"/api/v1/admin/camp?editionId={edition}", officer.Headers));
+        var row = queue.GetProperty("rows").EnumerateArray().Should().ContainSingle(r => r.GetProperty("registrationId").GetGuid() == regId).Subject;
+        row.GetProperty("decision").GetString().Should().Be("Approved");
+        row.GetProperty("decisionReason").GetString().Should().Be("Registered on site at the registration desk");
+        queue.GetProperty("approved").GetInt32().Should().Be(1);
+
+        await using var c = await app.Db.OpenConnectionAsync();
+        (await c.ExecuteScalarAsync<Guid>("SELECT decided_by FROM camp_decisions WHERE registration_id = @regId", new { regId })).Should().Be(officer.PersonId);
+        (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_events WHERE record_id = @r AND action = 'camp.approved'", new { r = regId.ToString() })).Should().Be(1);
+
+        // One email: the confirmation, which already says the camp place is confirmed. No separate approval email.
+        SentTo(email).Should().ContainSingle().Which.Html.Should().Contain("Camp place confirmed");
+    }
+
+    [Fact]
+    public async Task A_day_attendee_registered_at_the_desk_gets_no_camp_decision()
+    {
+        var edition = await Edition();
+        var officer = await h.StaffWith("registration_officer");
+        var response = await h.Send(HttpMethod.Post, Url, officer.Headers, NewParty(edition, $"Day{Tag()}"));
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        var reg = (await Harness.Data(response)).GetProperty("registrations")[0];
+        reg.GetProperty("campApproved").GetBoolean().Should().BeFalse();
+        await using var c = await app.Db.OpenConnectionAsync();
+        (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM camp_decisions WHERE registration_id = @r", new { r = reg.GetProperty("registrationId").GetGuid() })).Should().Be(0);
+    }
+
+    [Fact]
     public async Task An_existing_parent_registers_themself_and_an_existing_child_and_the_family_view_shows_it()
     {
         var edition = await Edition();

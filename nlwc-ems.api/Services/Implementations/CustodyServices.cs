@@ -10,8 +10,13 @@ namespace nlwc.ems.Services.Implementations;
 /// <summary>The rules of child check-in, kept free of storage so they can be read and tested on their own.</summary>
 public static class CustodyRules
 {
-    /// <summary>Children up to this age (on the edition's reference date) are checked in and out. Older people are not.</summary>
+    /// <summary>Walk-in children up to this age (on the edition's reference date) are checked in and out. Older walk-ins come and go on
+    /// their own.</summary>
     public const int MaxAge = 16;
+
+    /// <summary>Every camper who is a child (under 18 on the reference date) is checked in and out, including the 17-year-olds the camp
+    /// age allowance lets in: a camper stays overnight, so the church must know who is on site.</summary>
+    public const int MaxCampAge = RegistrationRules.AdultAge - 1;
 
     /// <summary>When walk-in children are due to be collected if the edition sets no pick-up window (NLWC's announced 4–6pm).</summary>
     public static readonly TimeOnly DefaultPickupEnd = new(18, 0);
@@ -72,7 +77,7 @@ public class CustodyService(IUnitOfWork unitOfWork, ICustodyDao custodyDao, IReg
         var localNow = CustodyRules.LocalNow(edition, clock.GetUtcNow().UtcDateTime);
         var today = DateOnly.FromDateTime(localNow);
         var on = day ?? today;
-        var rows = await custodyDao.RetrieveRosterAsync(edition.Id, on, CustodyRules.MaxAge, text);
+        var rows = await custodyDao.RetrieveRosterAsync(edition.Id, on, CustodyRules.MaxAge, CustodyRules.MaxCampAge, text);
         return new CheckinRosterDto
         {
             Day = on, Today = today, IsEventDay = IsEventDay(edition, on), Days = edition.Days.Select(d => d.Day).OrderBy(d => d).ToList(),
@@ -324,14 +329,14 @@ public class CustodyService(IUnitOfWork unitOfWork, ICustodyDao custodyDao, IReg
         var registration = await registrationDao.RetrieveByIdAsync(registrationId) ?? throw new NotFoundException("Not found.");
         var edition = await EnabledEditionAsync(registration.EditionId);
         var localNow = CustodyRules.LocalNow(edition, clock.GetUtcNow().UtcDateTime);
-        var row = (await custodyDao.RetrieveRosterAsync(edition.Id, day ?? DateOnly.FromDateTime(localNow), CustodyRules.MaxAge, null, registrationId)).FirstOrDefault()
-            ?? throw new AppException($"Only walk-in and camping children aged {CustodyRules.MaxAge} or under, with a live registration, are checked in and out.",
+        var row = (await custodyDao.RetrieveRosterAsync(edition.Id, day ?? DateOnly.FromDateTime(localNow), CustodyRules.MaxAge, CustodyRules.MaxCampAge, null, registrationId)).FirstOrDefault()
+            ?? throw new AppException($"Only walk-in children aged {CustodyRules.MaxAge} or under and campers aged {CustodyRules.MaxCampAge} or under, with a live registration, are checked in and out.",
                 isConflict: true, code: "not_on_roster");
         return (edition, row, localNow);
     }
 
     private async Task<CustodyRosterRow> ReloadAsync(EventEdition edition, Guid registrationId, DateOnly day)
-        => (await custodyDao.RetrieveRosterAsync(edition.Id, day, CustodyRules.MaxAge, null, registrationId)).Single();
+        => (await custodyDao.RetrieveRosterAsync(edition.Id, day, CustodyRules.MaxAge, CustodyRules.MaxCampAge, null, registrationId)).Single();
 
     private static bool IsEventDay(EventEdition edition, DateOnly day) => edition.Days.Any(d => d.Day == day);
 

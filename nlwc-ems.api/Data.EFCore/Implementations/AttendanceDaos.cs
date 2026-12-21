@@ -8,14 +8,15 @@ namespace nlwc.ems.Data.EFCore.Implementations;
 public class CustodyDao(EmsDbContext dbContext, IHttpContextAccessor httpContextAccessor, IAuditEventPublisher auditEventPublisher)
     : BaseDao<EmsDbContext, DayAttendance>(dbContext, httpContextAccessor, auditEventPublisher), ICustodyDao
 {
-    public async Task<List<CustodyRosterRow>> RetrieveRosterAsync(Guid editionId, DateOnly day, int maxAge, string? text, Guid? registrationId = null)
+    public async Task<List<CustodyRosterRow>> RetrieveRosterAsync(Guid editionId, DateOnly day, int maxAge, int maxCampAge, string? text, Guid? registrationId = null)
     {
         // A List, not an array: on C# 14 an array's Contains binds to the span overload, which EF Core cannot translate.
         var live = new List<RegistrationState> { RegistrationState.Submitted, RegistrationState.NeedsAction, RegistrationState.Confirmed, RegistrationState.Completed };
         var regs = from r in DbContext.Set<Registration>().AsNoTracking()
                    join p in DbContext.Set<Person>().AsNoTracking() on r.PersonId equals p.Id
-                   where r.EditionId == editionId && live.Contains(r.State) && r.AgeOnReferenceDate != null && r.AgeOnReferenceDate <= maxAge
-                         && (r.ParticipationMode == ParticipationMode.Day || r.ParticipationMode == ParticipationMode.Camp)
+                   where r.EditionId == editionId && live.Contains(r.State) && r.AgeOnReferenceDate != null
+                         && ((r.ParticipationMode == ParticipationMode.Day && r.AgeOnReferenceDate <= maxAge)
+                             || (r.ParticipationMode == ParticipationMode.Camp && r.AgeOnReferenceDate <= maxCampAge))
                    select new { r, p };
 
         if (registrationId is { } only) regs = regs.Where(x => x.r.Id == only);

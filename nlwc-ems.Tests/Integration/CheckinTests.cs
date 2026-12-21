@@ -299,10 +299,15 @@ public sealed class CheckinTests(TestApp app)
         var laterChild = await Register(later);
         (await Harness.Code(await h.Send(HttpMethod.Post, $"{Url}/{laterChild.RegistrationId}/in", officer.Headers, new { }))).Should().Be("not_event_day");
 
-        // A 17-year-old is not checked in and out like a child.
+        // A 17-year-old walk-in comes and goes on their own; a 17-year-old camper is checked in like every other camper.
         var edition = await Edition();
         var teen = await Register(edition, age: 17);
         (await Harness.Code(await h.Send(HttpMethod.Post, $"{Url}/{teen.RegistrationId}/in", officer.Headers, new { }))).Should().Be("not_on_roster");
+        var teenCamper = await Register(edition, mode: "Camp", age: 17);
+        var roster = await Harness.Data(await h.Send(HttpMethod.Get, $"{Url}/roster?editionId={edition}&q={teenCamper.Family}", officer.Headers));
+        roster.GetProperty("rows").EnumerateArray().Should().ContainSingle(x => x.GetProperty("registrationId").GetGuid() == teenCamper.RegistrationId);
+        var arrived = await h.Send(HttpMethod.Post, $"{Url}/{teenCamper.RegistrationId}/in", officer.Headers, new { });
+        arrived.StatusCode.Should().Be(HttpStatusCode.OK, await arrived.Content.ReadAsStringAsync());
 
         // Permissions are per edition.
         var scoped = await h.NewUser("admin", "s");

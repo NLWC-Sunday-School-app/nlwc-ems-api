@@ -525,7 +525,7 @@ public interface ICustodyDao : IBaseDao<DayAttendance>
     /// <summary>The edition's walk-in and camp registrations of children up to <paramref name="maxAge"/>, live ones only, with
     /// each walk-in child's record for <paramref name="day"/> and each camper's stay. Text matches the child's name, the reference,
     /// or the name of the adult who registered them. <paramref name="registrationId"/> narrows it to one child.</summary>
-    Task<List<CustodyRosterRow>> RetrieveRosterAsync(Guid editionId, DateOnly day, int maxAge, string? text, Guid? registrationId = null);
+    Task<List<CustodyRosterRow>> RetrieveRosterAsync(Guid editionId, DateOnly day, int maxAge, int maxCampAge, string? text, Guid? registrationId = null);
 
     Task<DayAttendance?> RetrieveDayAsync(Guid registrationId, DateOnly day);
     Task<CampStay?> RetrieveStayAsync(Guid registrationId);

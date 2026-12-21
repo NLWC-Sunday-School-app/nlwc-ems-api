@@ -15,6 +15,13 @@ public class VerifiedContactDao(EmsDbContext dbContext, IHttpContextAccessor htt
     public Task<VerifiedContact?> RetrieveEmailAsync(Guid personId)
         => Query().Where(c => c.PersonId == personId && c.Kind == ContactKind.Email).OrderByDescending(c => c.VerifiedAt != null).ThenBy(c => c.DateCreated)
             .FirstOrDefaultAsync();
+
+    public Task<VerifiedContact?> RetrievePhoneAsync(Guid personId)
+        => Query().Where(c => c.PersonId == personId && c.Kind == ContactKind.Phone).OrderByDescending(c => c.VerifiedAt != null).ThenBy(c => c.DateCreated)
+            .FirstOrDefaultAsync();
+
+    public Task<bool> HeldByAnotherAsync(ContactKind kind, string value, Guid personId)
+        => Query().AnyAsync(c => c.Kind == kind && c.Value == value && c.PersonId != personId);
 }
 
 /// <summary>One transaction around work that spans several DAOs; <c>BaseDao.InTransactionAsync</c> and the audit append join it.</summary>

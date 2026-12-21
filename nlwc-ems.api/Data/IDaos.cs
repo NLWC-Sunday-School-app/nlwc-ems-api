@@ -107,6 +107,12 @@ public interface IVerifiedContactDao : IBaseDao<VerifiedContact>
 
     /// <summary>The person's email contact, verified or not, or null.</summary>
     Task<VerifiedContact?> RetrieveEmailAsync(Guid personId);
+
+    /// <summary>The person's phone contact, verified or not, or null.</summary>
+    Task<VerifiedContact?> RetrievePhoneAsync(Guid personId);
+
+    /// <summary>True when someone other than <paramref name="personId"/> holds this contact.</summary>
+    Task<bool> HeldByAnotherAsync(ContactKind kind, string value, Guid personId);
 }
 
 /// <summary>Runs work that spans several DAOs as one transaction. DAOs that open their own transaction join it.</summary>
@@ -497,7 +503,7 @@ public interface ICampDecisionDao : IBaseDao<CampDecision>
     Task<List<CampQueueRow>> RetrieveQueueAsync(Guid editionId);
 
     /// <summary>One page of the queue, oldest first, with the whole queue's row count and approved count.</summary>
-    Task<(List<CampQueueRow> Rows, int Count, int Approved)> RetrieveQueuePageAsync(Guid editionId, int page, int max);
+    Task<(List<CampQueueRow> Rows, int Count, int Approved)> RetrieveQueuePageAsync(Guid editionId, int page, int max, string? text = null);
 }
 
 // ---- Attendance and custody ----

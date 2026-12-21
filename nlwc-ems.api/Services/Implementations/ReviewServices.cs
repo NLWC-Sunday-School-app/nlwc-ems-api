@@ -6,7 +6,8 @@ using nlwc.ems.Services.Options;
 
 namespace nlwc.ems.Services.Implementations;
 
-public class StaffPeopleService(IStaffPeopleDao peopleDao, IPersonDao personDao, IAuditEventPublisher auditPublisher)
+public class StaffPeopleService(IStaffPeopleDao peopleDao, IPersonDao personDao, IAuditEventPublisher auditPublisher, IUnitOfWork unitOfWork,
+    IAccountDao accountDao, IVerifiedContactDao contactDao, IRoleGrantDao grantDao, IMailer mailer, ILogger<StaffPeopleService> logger)
     : BaseService<PersonRelationship>(peopleDao), IStaffPeopleService
 {
     private const int MaxPairs = 100;
@@ -25,8 +26,16 @@ public class StaffPeopleService(IStaffPeopleDao peopleDao, IPersonDao personDao,
     public async Task<StaffPersonDetailDto> GetDetailAsync(Guid personId)
     {
         var d = await peopleDao.RetrieveDetailAsync(personId) ?? throw new NotFoundException("Not found.");
+        var account = await accountDao.RetrieveByPersonIdAsync(personId);
+        var emailContact = await contactDao.RetrieveEmailAsync(personId);
         return new StaffPersonDetailDto
         {
+            MiddleName = d.Person.MiddleName,
+            Email = account?.Email ?? emailContact?.Value,
+            EmailVerified = emailContact is { VerifiedAt: not null } && (account is null || string.Equals(emailContact.Value, account.Email, StringComparison.OrdinalIgnoreCase)),
+            Phone = (await contactDao.RetrievePhoneAsync(personId))?.Value,
+            HasAccount = account is not null,
+            IsStaff = account is not null && await IsStaffAsync(account.Id),
             Person = new StaffPersonSummaryDto
             {
                 Id = d.Person.Id, GivenName = d.Person.GivenName, FamilyName = d.Person.FamilyName, DateOfBirth = d.Person.DateOfBirth,
@@ -108,16 +117,122 @@ public class StaffPeopleService(IStaffPeopleDao peopleDao, IPersonDao personDao,
     }
 
     private async Task<Person> RequirePersonAsync(Guid id) => await personDao.RetrieveByIdAsync(id) ?? throw new NotFoundException("Person not found.");
+
+    private async Task<bool> IsStaffAsync(Guid accountId) => (await grantDao.RetrieveActiveForAccountAsync(accountId)).Count > 0;
+
+    public async Task<StaffUpdatePersonResultDto> UpdateAsync(Guid staffPersonId, Guid personId, StaffUpdatePersonRequest request, bool canChangeStaffEmail)
+    {
+        var givenName = request.GivenName.Trim();
+        var familyName = request.FamilyName.Trim();
+        if (givenName.Length == 0 || familyName.Length == 0) throw new ValidationException(["Enter the first name and family name."], "name_required");
+        var reason = request.Reason.Trim();
+        if (reason.Length == 0) throw new ValidationException(["Say why you are changing this record."], "reason_required");
+        var newEmail = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim().ToLowerInvariant();
+        if (newEmail is not null && !(System.Net.Mail.MailAddress.TryCreate(newEmail, out var parsed) && parsed.Address == newEmail && newEmail.Contains('.')))
+            throw new ValidationException(["Enter a valid email address."], "invalid_email");
+        var newPhone = string.IsNullOrWhiteSpace(request.Phone) ? null : PersonRules.NormalizePhone(request.Phone);
+
+        string? oldSignInEmail = null;
+        var result = await unitOfWork.RunAsync(async () =>
+        {
+            var person = await RequirePersonAsync(personId);
+            if (person.Status != BaseStatus.Active)
+                throw new AppException("This record was merged into another one. Edit that record instead.", isConflict: true, code: "person_merged");
+
+            var changes = new List<string>();
+            void Track(string field, object? before, object? after) { if (!Equals(before, after)) changes.Add(field); }
+
+            // Who they are.
+            DateOnly? dob = request.DateOfBirth is { } given ? PersonRules.ValidateDateOfBirth(given) : null;
+            if (dob is null && person.DateOfBirth is not null)
+                throw new ValidationException(["A date of birth can be corrected but not removed."], "dob_required");
+            var middle = string.IsNullOrWhiteSpace(request.MiddleName) ? null : request.MiddleName.Trim();
+            if (dob is { } born && RegistrationRules.IsMinor(PersonRules.AgeOn(born, PersonRules.TodayLagos())))
+                PersonRules.RequireChildGender(request.Gender, givenName);
+            Track("given name", person.GivenName, givenName);
+            Track("middle name", person.MiddleName, middle);
+            Track("family name", person.FamilyName, familyName);
+            Track("date of birth", person.DateOfBirth, dob);
+            Track("gender", person.Gender, request.Gender);
+            person.GivenName = givenName; person.MiddleName = middle; person.FamilyName = familyName; person.DateOfBirth = dob; person.Gender = request.Gender;
+
+            // Email: for someone with an account it is also their sign-in name.
+            var account = await accountDao.RetrieveByPersonIdAsync(personId);
+            var emailContact = await contactDao.RetrieveEmailAsync(personId);
+            var currentEmail = account?.Email ?? emailContact?.Value;
+            if (!string.Equals(currentEmail, newEmail, StringComparison.OrdinalIgnoreCase))
+            {
+                if (newEmail is not null && ((await accountDao.RetrieveByEmailAsync(newEmail)) is { } other && other.PersonId != personId
+                                             || await contactDao.HeldByAnotherAsync(ContactKind.Email, newEmail, personId)))
+                    throw new AppException("That email address already belongs to someone else. If they are the same person, merge the two records instead.",
+                        isConflict: true, code: "contact_exists");
+                if (account is not null)
+                {
+                    if (newEmail is null)
+                        throw new ValidationException([$"{givenName} signs in with their email, so it cannot be removed. Enter the correct address instead."], "email_required");
+                    // A staff member's sign-in is how they reach other people's data: only someone who can manage staff may move it.
+                    if (!canChangeStaffEmail && await IsStaffAsync(account.Id))
+                        throw new ForbiddenException("Only a Super Admin can change the sign-in email of someone who holds a staff role.", "staff_email_protected");
+                    oldSignInEmail = account.Email;
+                    account.Email = newEmail;
+                    await accountDao.UpdateAsync(account);
+                }
+                if (emailContact is not null && newEmail is null) await contactDao.RemoveAsync(emailContact);
+                else if (emailContact is not null) { emailContact.Value = newEmail!; emailContact.VerifiedAt = null; await contactDao.UpdateAsync(emailContact); }
+                else if (newEmail is not null) await contactDao.InsertAsync(new VerifiedContact { Id = Guid.NewGuid(), PersonId = personId, Kind = ContactKind.Email, Value = newEmail });
+                changes.Add(account is null ? "email" : "sign-in email");
+            }
+
+            var phoneContact = await contactDao.RetrievePhoneAsync(personId);
+            if (phoneContact?.Value != newPhone)
+            {
+                if (newPhone is not null && await contactDao.HeldByAnotherAsync(ContactKind.Phone, newPhone, personId))
+                    throw new AppException("That phone number already belongs to someone else. If they are the same person, merge the two records instead.",
+                        isConflict: true, code: "contact_exists");
+                if (phoneContact is not null && newPhone is null) await contactDao.RemoveAsync(phoneContact);
+                else if (phoneContact is not null) { phoneContact.Value = newPhone!; phoneContact.VerifiedAt = null; await contactDao.UpdateAsync(phoneContact); }
+                else await contactDao.InsertAsync(new VerifiedContact { Id = Guid.NewGuid(), PersonId = personId, Kind = ContactKind.Phone, Value = newPhone! });
+                changes.Add("phone");
+            }
+
+            if (changes.Count == 0) return new StaffUpdatePersonResultDto();
+            await personDao.UpdateAsync(person);
+            await auditPublisher.PublishAsync(new EntityAuditEvent
+            {
+                EntityType = nameof(Person), RecordId = personId.ToString(), DisplayName = $"{givenName} {familyName}", Action = "person.updated_by_staff",
+                Reason = reason, Detail = new { staffPersonId, changed = changes }
+            });
+            return new StaffUpdatePersonResultDto();
+        });
+
+        // After commit: both addresses hear about a sign-in email change, so a change nobody asked for is noticed.
+        if (oldSignInEmail is not null && newEmail is not null)
+        {
+            try
+            {
+                var data = new Dictionary<string, string> { ["old_email"] = oldSignInEmail, ["new_email"] = newEmail };
+                await mailer.SendAsync(oldSignInEmail, "email_changed", data);
+                await mailer.SendAsync(newEmail, "email_changed", data);
+                result.EmailMessage = $"The sign-in email is now {newEmail}. A notice was sent to both the old and the new address.";
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "The sign-in email change notice for person {Person} could not be sent.", personId);
+                result.EmailMessage = $"The sign-in email is now {newEmail}, but the notice to the old and new address could not be sent.";
+            }
+        }
+        return result;
+    }
 }
 
 public class CampReviewService(ICampDecisionDao decisionDao, IRegistrationDao registrationDao, IEditionDao editionDao, IAuditEventPublisher auditPublisher,
     IRegistrationNotifier notifier)
     : BaseService<CampDecision>(decisionDao), ICampReviewService
 {
-    public async Task<CampQueueDto> GetQueueAsync(Guid editionId, bool includeHealthFlags, int page, int max)
+    public async Task<CampQueueDto> GetQueueAsync(Guid editionId, bool includeHealthFlags, int page, int max, string? text = null)
     {
         var edition = await editionDao.RetrieveByIdAsync(editionId) ?? throw new NotFoundException("Edition not found.");
-        var (rows, count, approved) = await decisionDao.RetrieveQueuePageAsync(editionId, page, max);
+        var (rows, count, approved) = await decisionDao.RetrieveQueuePageAsync(editionId, page, max, text);
         return new CampQueueDto
         {
             Capacity = edition.CampCapacity,

@@ -149,6 +149,36 @@ public sealed class DeskTests(TestApp app)
     }
 
     [Fact]
+    public async Task The_camp_list_can_be_searched_by_camper_reference_or_parent()
+    {
+        var edition = await Edition();
+        var officer = await h.StaffWith("registration_officer");
+        async Task<(string Family, string Reference)> Camper(string family, string dob)
+        {
+            var party = System.Text.Json.JsonSerializer.SerializeToNode(NewParty(edition, family, childDob: dob))!;
+            party["children"]![0]!["participationMode"] = "Camp";
+            party["contact"]!["givenName"] = $"Parent{family}";
+            var r = await h.Send(HttpMethod.Post, Url, officer.Headers, party);
+            r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
+            return (family, (await Harness.Data(r)).GetProperty("registrations")[0].GetProperty("reference").GetString()!);
+        }
+        var one = await Camper($"Alpha{Tag()}", "2014-05-01");
+        var two = await Camper($"Beta{Tag()}", "2013-05-01");
+
+        async Task<System.Text.Json.JsonElement> Search(string q)
+            => await Harness.Data(await h.Send(HttpMethod.Get, $"/api/v1/admin/camp?editionId={edition}&q={Uri.EscapeDataString(q)}", officer.Headers));
+
+        var byName = await Search($"Tobi {one.Family}");
+        byName.GetProperty("rows").EnumerateArray().Should().ContainSingle().Which.GetProperty("reference").GetString().Should().Be(one.Reference);
+        byName.GetProperty("count").GetInt32().Should().Be(1);
+        byName.GetProperty("approved").GetInt32().Should().Be(2);   // places used stay counted over the whole camp
+        (await Search(two.Reference)).GetProperty("rows").EnumerateArray().Should().ContainSingle().Which.GetProperty("reference").GetString().Should().Be(two.Reference);
+        (await Search($"Parent{two.Family}")).GetProperty("rows").EnumerateArray().Should().ContainSingle().Which.GetProperty("reference").GetString().Should().Be(two.Reference);
+        (await Search("nobody-by-this-name")).GetProperty("count").GetInt32().Should().Be(0);
+        (await Search("")).GetProperty("count").GetInt32().Should().Be(2);
+    }
+
+    [Fact]
     public async Task A_day_attendee_registered_at_the_desk_gets_no_camp_decision()
     {
         var edition = await Edition();

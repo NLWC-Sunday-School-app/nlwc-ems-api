@@ -56,6 +56,14 @@ public class StaffPeopleController(IStaffPeopleService peopleService) : Controll
         return Ok(ApiResponse<MergePeopleResultDto>.Ok(result, "Records merged."));
     }
 
+    [HttpPut("{id:guid}")]
+    public async Task<ActionResult<ApiResponse<StaffUpdatePersonResultDto>>> Update(Guid id, [FromBody] StaffUpdatePersonRequest request)
+    {
+        if (!User.HasPermissionWithMfa(EmsPermissions.People.Edit)) return Denied(EmsPermissions.People.Edit);
+        var result = await peopleService.UpdateAsync(User.GetPersonId(), id, request, User.HasPermissionWithMfa(EmsPermissions.Staff.Edit));
+        return Ok(ApiResponse<StaffUpdatePersonResultDto>.Ok(result, "Details saved."));
+    }
+
     [HttpPost("{id:guid}/spouse")]
     public async Task<ActionResult<ApiResponse>> Pair(Guid id, [FromBody] PairSpouseRequest request)
     {
@@ -85,11 +93,11 @@ public class StaffCampController(ICampReviewService campService, IStaffRegistrat
         => StatusCode(StatusCodes.Status403Forbidden, ApiResponse.Fail("You do not have permission to do this.", User.DenialCode([code], editionId)));
 
     [HttpGet]
-    public async Task<ActionResult<ApiResponse<CampQueueDto>>> Queue([FromQuery] Guid editionId, [FromQuery] int page = 0, [FromQuery] int max = 25)
+    public async Task<ActionResult<ApiResponse<CampQueueDto>>> Queue([FromQuery] Guid editionId, [FromQuery] string? q, [FromQuery] int page = 0, [FromQuery] int max = 25)
     {
         if (!User.HasPermissionWithMfa(EmsPermissions.Registrations.View, editionId)) return Denied(EmsPermissions.Registrations.View, editionId);
         return Ok(ApiResponse<CampQueueDto>.Ok(await campService.GetQueueAsync(editionId, User.HasPermissionWithMfa(EmsPermissions.Health.Flags, editionId),
-            Math.Max(page, 0), Math.Clamp(max, 1, MaxPageSize))));
+            Math.Max(page, 0), Math.Clamp(max, 1, MaxPageSize), q)));
     }
 
     [HttpPost("{registrationId:guid}/decision")]

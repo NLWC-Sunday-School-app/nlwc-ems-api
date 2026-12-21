@@ -181,23 +181,30 @@ public class CampDecisionDao(EmsDbContext dbContext, IHttpContextAccessor httpCo
 {
     public Task<List<CampQueueRow>> RetrieveQueueAsync(Guid editionId) => Queue(editionId).ToListAsync();
 
-    public async Task<(List<CampQueueRow> Rows, int Count, int Approved)> RetrieveQueuePageAsync(Guid editionId, int page, int max)
+    public async Task<(List<CampQueueRow> Rows, int Count, int Approved)> RetrieveQueuePageAsync(Guid editionId, int page, int max, string? text = null)
     {
-        var queue = Queue(editionId);
+        var queue = Queue(editionId, text);
         var count = await queue.CountAsync();
-        var approved = await queue.CountAsync(r => r.Decision == CampDecisionKind.Approved);
+        // Places used are counted over the whole camp, whatever the search shows.
+        var approved = await Queue(editionId).CountAsync(r => r.Decision == CampDecisionKind.Approved);
         var rows = await queue.Skip(page * max).Take(max).ToListAsync();
         return (rows, count, approved);
     }
 
-    private IQueryable<CampQueueRow> Queue(Guid editionId)
+    /// <summary><paramref name="text"/> matches the camper's name, the reference, or the name of the parent or guardian who registered them.</summary>
+    private IQueryable<CampQueueRow> Queue(Guid editionId, string? text = null)
     {
+        var pattern = string.IsNullOrWhiteSpace(text) ? null : $"%{text.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
         // A List, not an array: on C# 14 an array's Contains binds to the span overload, which EF Core 9 cannot translate.
         var live = new List<RegistrationState> { RegistrationState.Submitted, RegistrationState.NeedsAction, RegistrationState.Confirmed, RegistrationState.Completed };
         var latest = DbContext.Set<CampDecision>().AsNoTracking();
         return (from r in DbContext.Set<Registration>().AsNoTracking()
                 join p in DbContext.Set<Person>().AsNoTracking() on r.PersonId equals p.Id
                 where r.EditionId == editionId && r.ParticipationMode == ParticipationMode.Camp && live.Contains(r.State)
+                where pattern == null || EF.Functions.Like(p.GivenName + " " + p.FamilyName, pattern) || EF.Functions.Like(r.Reference, pattern)
+                    || (from a in DbContext.Set<RegistrationActor>() join ap in DbContext.Set<Person>() on a.PersonId equals ap.Id
+                        where a.RegistrationId == r.Id && (a.Role == RegistrationRole.Registrant || a.Role == RegistrationRole.Guardian)
+                        select ap).Any(ap => EF.Functions.Like(ap.GivenName + " " + ap.FamilyName, pattern))
                 let d = latest.Where(x => x.RegistrationId == r.Id).OrderByDescending(x => x.DateCreated).ThenByDescending(x => x.Id).FirstOrDefault()
                 orderby r.DateCreated, r.Id
                 select new CampQueueRow

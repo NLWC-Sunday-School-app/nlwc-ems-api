@@ -40,6 +40,11 @@ public class EmailTemplateMailer(IEmailService email, IOptions<EmailOptions> opt
                 return ("You already have an NLWC Events account", Layout("You already have an account",
                     $"<p>Someone just tried to sign up with this email address, but it already has an account.</p>{Button($"{web}/login", "Sign in")}" +
                     "<p style=\"color:#666;font-size:13px\">If this wasn't you, you don't need to do anything.</p>"));
+            case "email_changed" when data.TryGetValue("old_email", out var oldEmail) && data.TryGetValue("new_email", out var newEmail):
+                return ("Your NLWC Events sign-in email was changed", Layout("Your sign-in email was changed",
+                    $"<p>Our events team changed the email address you sign in with from <b>{WebUtility.HtmlEncode(oldEmail)}</b> to <b>{WebUtility.HtmlEncode(newEmail)}</b>.</p>" +
+                    $"<p>From now on, sign in with {WebUtility.HtmlEncode(newEmail)}.</p>{Button($"{web}/login", "Sign in")}" +
+                    "<p style=\"color:#666;font-size:13px\">If you did not ask for this, reply to this email or tell the events team straight away.</p>"));
             default:
                 return null;
         }

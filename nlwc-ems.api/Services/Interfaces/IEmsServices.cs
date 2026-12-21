@@ -263,11 +263,18 @@ public interface IStaffPeopleService : IBaseService<PersonRelationship>
     Task PairSpousesAsync(Guid staffPersonId, Guid personId, Guid spouseId, string reason);
 
     Task UnpairSpousesAsync(Guid staffPersonId, Guid personId, string reason);
+
+    /// <summary>Staff correct someone's profile: names, date of birth, gender, email and phone, with a reason that is audited. For someone
+    /// with an account the email is their sign-in name: it can be changed but not removed, both addresses are told, and for a person
+    /// holding a staff role only a caller who can manage staff (<paramref name="canChangeStaffEmail"/>) may change it.</summary>
+    Task<StaffUpdatePersonResultDto> UpdateAsync(Guid staffPersonId, Guid personId, StaffUpdatePersonRequest request, bool canChangeStaffEmail);
 }
 
 public interface ICampReviewService : IBaseService<CampDecision>
 {
-    Task<CampQueueDto> GetQueueAsync(Guid editionId, bool includeHealthFlags, int page, int max);
+    /// <summary><paramref name="text"/> narrows the list to campers whose name, reference or parent's name matches. Count is of the matches;
+    /// Approved is always the whole camp, so the places left stay right while searching.</summary>
+    Task<CampQueueDto> GetQueueAsync(Guid editionId, bool includeHealthFlags, int page, int max, string? text = null);
 
     /// <summary>A human decision. Approval needs a camp capacity and room in it. Returns what happened to the approval email,
     /// or null when none was due (not an approval, or the request was already approved).</summary>

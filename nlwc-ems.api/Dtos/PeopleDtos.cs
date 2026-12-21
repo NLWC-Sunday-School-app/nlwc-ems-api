@@ -153,6 +153,18 @@ public class StaffPersonDetailDto
 {
     public StaffPersonSummaryDto Person { get; set; } = new();
     public Gender? Gender { get; set; }
+    public string? MiddleName { get; set; }
+
+    /// <summary>The sign-in email when the person has an account, otherwise the email they gave (for example at the desk).</summary>
+    public string? Email { get; set; }
+    public bool EmailVerified { get; set; }
+    public string? Phone { get; set; }
+
+    /// <summary>True when the person can sign in: their email is then their sign-in name.</summary>
+    public bool HasAccount { get; set; }
+
+    /// <summary>True when the person holds a staff role now. Only a Super Admin may change such a person's sign-in email.</summary>
+    public bool IsStaff { get; set; }
     public List<StaffPersonRelationDto> Relations { get; set; } = [];
     public List<StaffPersonRegistrationDto> Registrations { get; set; } = [];
 
@@ -203,4 +215,25 @@ public class PairSpouseRequest
 {
     [Required] public Guid? SpousePersonId { get; set; }
     [Required, MaxLength(500)] public string Reason { get; set; } = string.Empty;
+}
+
+/// <summary>Staff correcting someone's profile. Every field is sent as it should end up; a blank email or phone removes it (an account
+/// always keeps an email, since it is the sign-in name).</summary>
+public class StaffUpdatePersonRequest
+{
+    [Required, MaxLength(100)] public string GivenName { get; set; } = string.Empty;
+    [MaxLength(100)] public string? MiddleName { get; set; }
+    [Required, MaxLength(100)] public string FamilyName { get; set; } = string.Empty;
+    public DateOnly? DateOfBirth { get; set; }
+    public Gender? Gender { get; set; }
+    /// <summary>Checked in the service, so a blank (remove it) is not refused as a malformed address.</summary>
+    [MaxLength(254)] public string? Email { get; set; }
+    [MaxLength(30)] public string? Phone { get; set; }
+    [Required, MaxLength(500)] public string Reason { get; set; } = string.Empty;
+}
+
+public class StaffUpdatePersonResultDto
+{
+    /// <summary>What happened to the sign-in email notices, or null when the sign-in email did not change.</summary>
+    public string? EmailMessage { get; set; }
 }

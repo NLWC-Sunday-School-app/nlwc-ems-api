@@ -121,6 +121,34 @@ public sealed class DeskTests(TestApp app)
     }
 
     [Fact]
+    public async Task An_adult_who_only_registers_children_may_leave_out_their_date_of_birth()
+    {
+        var edition = await Edition();
+        var officer = await h.StaffWith("registration_officer");
+        var family = $"NoDob{Tag()}";
+        var party = System.Text.Json.JsonSerializer.SerializeToNode(NewParty(edition, family))!;
+        party["contact"]!.AsObject().Remove("dateOfBirth");
+
+        var response = await h.Send(HttpMethod.Post, Url, officer.Headers, party);
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        var data = await Harness.Data(response);
+        data.GetProperty("registrations").EnumerateArray().Should().ContainSingle().Which.GetProperty("state").GetString().Should().Be("Confirmed");
+        await using var c = await app.Db.OpenConnectionAsync();
+        (await c.ExecuteScalarAsync<DateTime?>("SELECT date_of_birth FROM people WHERE id = @id", new { id = data.GetProperty("contactPersonId").GetGuid() }))
+            .Should().BeNull();
+
+        // The same adult registers another child later, still without a date of birth on file.
+        var again = System.Text.Json.JsonSerializer.SerializeToNode(new
+        {
+            editionId = edition, contact = new { personId = data.GetProperty("contactPersonId").GetGuid() },
+            children = new[] { new { givenName = "Kemi", familyName = family, dateOfBirth = "2016-02-01", gender = "Female", relationship = "Parent", participationMode = "Day", health = Health, mediaConsent = (bool?)true } },
+            consentCapture = "Verbal", consentsGiven = true
+        })!;
+        var second = await h.Send(HttpMethod.Post, Url, officer.Headers, again);
+        second.StatusCode.Should().Be(HttpStatusCode.Created, await second.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task A_day_attendee_registered_at_the_desk_gets_no_camp_decision()
     {
         var edition = await Edition();
@@ -233,6 +261,10 @@ public sealed class DeskTests(TestApp app)
             .Should().Be("contact_must_be_adult");
         (await Refusal(new { editionId = edition, contact = new { familyName = family }, self = new { participationMode = "Online" }, consentCapture = "Verbal", consentsGiven = true }))
             .Should().Be("contact_details_required");
+
+        // The adult's date of birth is needed only when they register themself.
+        (await Refusal(new { editionId = edition, contact = new { givenName = "A", familyName = family }, self = new { participationMode = "Online" }, consentCapture = "Verbal", consentsGiven = true }))
+            .Should().Be("dob_required");
 
         var taken = await h.NewUser();
         (await Refusal(new { editionId = edition, contact = new { givenName = "A", familyName = family, dateOfBirth = "1985-05-17", email = taken.Email }, self = new { participationMode = "Online" }, consentCapture = "Verbal", consentsGiven = true }))

@@ -44,7 +44,8 @@ public class DeskContactRequest
     [MaxLength(100)]
     public string? MiddleName { get; set; }
 
-    /// <summary>Required for a new person, and for an existing one who has none yet.</summary>
+    /// <summary>Optional when the adult only registers children. Needed when they register themself (for a new person, or an existing
+    /// one who has none yet). When given, they must be 18 or over.</summary>
     public DateOnly? DateOfBirth { get; set; }
 
     public Gender? Gender { get; set; }

@@ -51,7 +51,7 @@ public class DeskService(IUnitOfWork unitOfWork, IEditionDao editionDao, IPerson
 
         var result = await unitOfWork.RunAsync(async () =>
         {
-            var (contact, isNew) = await ResolveContactAsync(request.Contact!);
+            var (contact, isNew) = await ResolveContactAsync(request.Contact!, registeringSelf: request.Self is not null);
             var registered = new List<DeskRegisteredDto>();
 
             foreach (var ec in request.EmergencyContacts) await emergencyContactService.AddAsync(contact.Id, ec);
@@ -144,7 +144,9 @@ public class DeskService(IUnitOfWork unitOfWork, IEditionDao editionDao, IPerson
     private async Task<bool> HasEmailAsync(Guid personId)
         => await accountDao.RetrieveByPersonIdAsync(personId) is not null || await contactDao.RetrieveEmailAsync(personId) is not null;
 
-    private async Task<(Person Person, bool IsNew)> ResolveContactAsync(DeskContactRequest request)
+    /// <summary>The adult's date of birth is needed only when they register themself: an adult who only brings children may leave it
+    /// out. When it is given, the adult must be 18 or over.</summary>
+    private async Task<(Person Person, bool IsNew)> ResolveContactAsync(DeskContactRequest request, bool registeringSelf)
     {
         Person person;
         var isNew = request.PersonId is null;
@@ -154,17 +156,22 @@ public class DeskService(IUnitOfWork unitOfWork, IEditionDao editionDao, IPerson
             if (person.DateOfBirth is null)
             {
                 // Same as the profile: set once. The desk can fill it in for someone who never did.
-                if (request.DateOfBirth is not { } dob)
-                    throw new ValidationException([$"Enter {person.GivenName}'s date of birth."], "dob_required");
-                person.DateOfBirth = PersonRules.ValidateDateOfBirth(dob);
-                await personDao.UpdateAsync(person);
+                if (request.DateOfBirth is { } dob)
+                {
+                    person.DateOfBirth = PersonRules.ValidateDateOfBirth(dob);
+                    await personDao.UpdateAsync(person);
+                }
+                else if (registeringSelf)
+                    throw new ValidationException([$"Enter {person.GivenName}'s date of birth to register them."], "dob_required");
             }
         }
         else
         {
-            if (string.IsNullOrWhiteSpace(request.GivenName) || string.IsNullOrWhiteSpace(request.FamilyName) || request.DateOfBirth is null)
-                throw new ValidationException(["Enter the adult's first name, family name and date of birth."], "contact_details_required");
-            var dob = PersonRules.ValidateDateOfBirth(request.DateOfBirth.Value);
+            if (string.IsNullOrWhiteSpace(request.GivenName) || string.IsNullOrWhiteSpace(request.FamilyName))
+                throw new ValidationException(["Enter the adult's first name and family name."], "contact_details_required");
+            if (registeringSelf && request.DateOfBirth is null)
+                throw new ValidationException(["Enter the adult's date of birth to register them."], "dob_required");
+            DateOnly? dob = request.DateOfBirth is { } given ? PersonRules.ValidateDateOfBirth(given) : null;
 
             // A contact already on file means the person probably is too: staff should find them rather than make a second record.
             var contacts = new List<VerifiedContact>();
@@ -196,7 +203,7 @@ public class DeskService(IUnitOfWork unitOfWork, IEditionDao editionDao, IPerson
         }
 
         // Only an adult registers at the desk: a child is registered by the parent or guardian who brought them.
-        if (RegistrationRules.IsMinor(PersonRules.AgeOn(person.DateOfBirth!.Value, PersonRules.TodayLagos())))
+        if (person.DateOfBirth is { } born && RegistrationRules.IsMinor(PersonRules.AgeOn(born, PersonRules.TodayLagos())))
             throw new ValidationException(["The person registering must be 18 or over. A child is registered by their parent or guardian."], "contact_must_be_adult");
         return (person, isNew);
     }

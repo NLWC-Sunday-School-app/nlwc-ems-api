@@ -229,6 +229,37 @@ public sealed class CheckinTests(TestApp app)
             .Should().Equal("custody.camp_arrival", "custody.camp_departure");
     }
 
+    [Fact]
+    public async Task The_not_yet_collected_list_exports_with_the_consoles_filters_and_is_audited()
+    {
+        var edition = await Edition();
+        var walkIn = await Register(edition);
+        var camper = await Register(edition, mode: "Camp", age: 12);
+        var waiting = await Register(edition);   // never arrives, so is never on the list
+        var officer = await h.StaffWith("checkin_officer");
+        foreach (var child in new[] { walkIn, camper })
+            (await h.Send(HttpMethod.Post, $"{Url}/{child.RegistrationId}/in", officer.Headers, new { })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        async Task<string> Export(string query) =>
+            await (await h.Send(HttpMethod.Get, $"{Url}/onsite/export?editionId={edition}&reason=Pick-up%20check{query}", officer.Headers)).Content.ReadAsStringAsync();
+
+        (await Harness.Code(await h.Send(HttpMethod.Get, $"{Url}/onsite/export?editionId={edition}", officer.Headers))).Should().Be("reason_required");
+        var all = await Export("");
+        all.Should().Contain("Name,Reference,Type,Age,Status,In since").And.Contain(walkIn.Family).And.Contain(camper.Family).And.NotContain(waiting.Family);
+        all.Should().Contain("Walk-in").And.Contain("At camp");
+
+        var campOnly = await Export("&mode=Camp");
+        campOnly.Should().Contain(camper.Family).And.NotContain(walkIn.Family);
+        var byName = await Export($"&q={walkIn.Family.ToLowerInvariant()}");
+        byName.Should().Contain(walkIn.Family).And.NotContain(camper.Family);
+        (await Export("&status=LatePickup")).Should().NotContain(walkIn.Family).And.NotContain(camper.Family);
+
+        await using var c = await app.Db.OpenConnectionAsync();
+        (await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_events WHERE action = 'checkin.onsite_exported' AND edition_id = @edition", new { edition })).Should().Be(4);
+        (await h.Send(HttpMethod.Get, $"{Url}/onsite/export?editionId={edition}&reason=x", (await h.StaffWith("volunteer_usher")).Headers)).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+    }
+
     private Task<HttpResponseMessage> ChangeMode(Harness.Session staff, Guid registrationId, string mode)
         => h.Send(HttpMethod.Post, $"/api/v1/admin/registration/{registrationId}/mode", staff.Headers, new { participationMode = mode, reason = "Parent asked at the gate" });
 

@@ -329,4 +329,7 @@ public interface ICustodyService
 
     /// <summary>The same list as CSV. Audited with the reason.</summary>
     Task<string> ExportRoomAsync(Guid editionId, Gender gender, int room, DateOnly? at, bool inRoomOnly, bool includeHealthFlags, string reason);
+
+    /// <summary>The "not yet collected" list of <see cref="GetSummaryAsync"/> as CSV, narrowed like the console's filters. Audited with the reason.</summary>
+    Task<string> ExportOnSiteAsync(Guid editionId, DateOnly? day, ParticipationMode? mode, CustodyStatus? status, string? q, bool includeHealthFlags, string reason);
 }

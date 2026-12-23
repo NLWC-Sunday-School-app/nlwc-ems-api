@@ -32,6 +32,20 @@ public class StaffCheckinController(ICustodyService custodyService) : Controller
         return Ok(ApiResponse<CheckinSummaryDto>.Ok(await custodyService.GetSummaryAsync(editionId, day)));
     }
 
+    /// <summary>The "not yet collected" list as CSV, with the same filters as the console. Audited; needs a reason.</summary>
+    [HttpGet("onsite/export")]
+    public async Task<IActionResult> ExportOnSite([FromQuery] Guid editionId, [FromQuery] DateOnly? day, [FromQuery] ParticipationMode? mode,
+        [FromQuery] CustodyStatus? status, [FromQuery] string? q, [FromQuery] string? reason)
+    {
+        if (!User.HasPermissionWithMfa(EmsPermissions.Custody.Act, editionId)) return Denied(EmsPermissions.Custody.Act, editionId);
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 500)
+            throw new ValidationException(["Say why you are exporting this list (up to 500 characters)."], "reason_required");
+        var flags = User.HasPermissionWithMfa(EmsPermissions.Health.Flags, editionId);
+        var csv = await custodyService.ExportOnSiteAsync(editionId, day, mode, status, q, flags, reason);
+        var file = $"not-yet-collected-{(day is { } d ? d.ToString("yyyyMMdd") : DateTime.UtcNow.ToString("yyyyMMdd-HHmm"))}.csv";
+        return File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(csv)).ToArray(), "text/csv", file);
+    }
+
     [HttpGet("trends")]
     public async Task<ActionResult<ApiResponse<CheckinTrendsDto>>> Trends([FromQuery] Guid editionId)
     {

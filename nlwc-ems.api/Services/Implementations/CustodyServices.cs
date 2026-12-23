@@ -412,6 +412,41 @@ public class CustodyService(IUnitOfWork unitOfWork, ICustodyDao custodyDao, IReg
         return sb.ToString();
     }
 
+    public async Task<string> ExportOnSiteAsync(Guid editionId, DateOnly? day, ParticipationMode? mode, CustodyStatus? status, string? q, bool includeHealthFlags, string reason)
+    {
+        var edition = await EnabledEditionAsync(editionId);
+        var summary = await GetSummaryAsync(editionId, day);
+        var rows = FilterOnSite(summary.OnSite, mode, status, q);
+        string Time(DateTime? utc) => utc is { } t ? CustodyRules.ToLocal(edition, t).ToString("yyyy-MM-dd HH:mm") : "";
+        string Status(CheckinRowDto r) => r.Status == CustodyStatus.LatePickup ? "Late pick-up" : r.ParticipationMode == ParticipationMode.Camp ? "At camp" : "Checked in";
+        var sb = new System.Text.StringBuilder();
+        sb.Append("Name,Reference,Type,Age,Status,In since");
+        if (includeHealthFlags) sb.Append(",Health flags");
+        sb.Append("\r\n");
+        foreach (var r in rows)
+        {
+            sb.Append(string.Join(',', CsvText.Cell(r.Name), CsvText.Cell(r.Reference), r.ParticipationMode == ParticipationMode.Camp ? "Camp" : "Walk-in",
+                r.Age?.ToString() ?? "", Status(r), Time(r.CheckedInAt)));
+            if (includeHealthFlags) sb.Append(',').Append(r.HasHealthFlags ? "Yes" : "No");
+            sb.Append("\r\n");
+        }
+        await auditPublisher.PublishAsync(new EntityAuditEvent
+        {
+            EntityType = nameof(DayAttendance), RecordId = editionId.ToString(), DisplayName = $"Not yet collected export ({summary.Day:yyyy-MM-dd})",
+            Action = "checkin.onsite_exported", Reason = $"{reason.Trim()} ({rows.Count} rows)", EditionId = editionId,
+            Detail = new { day = summary.Day, mode = mode?.ToString(), status = status?.ToString(), q }
+        });
+        return sb.ToString();
+    }
+
+    /// <summary>The console's filters on the on-site list: type, status, and text in the name or reference (case ignored).</summary>
+    public static List<CheckinRowDto> FilterOnSite(IEnumerable<CheckinRowDto> rows, ParticipationMode? mode, CustodyStatus? status, string? q)
+    {
+        var needle = q?.Trim();
+        return rows.Where(r => (mode is null || r.ParticipationMode == mode) && (status is null || r.Status == status)
+            && (string.IsNullOrEmpty(needle) || r.Name.Contains(needle, StringComparison.OrdinalIgnoreCase) || r.Reference.Contains(needle, StringComparison.OrdinalIgnoreCase))).ToList();
+    }
+
     // ---- helpers ----
 
     private async Task<EventEdition> EnabledEditionAsync(Guid editionId)
